@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "profile": "mixed-forced-pages",
+  "limits": {
+    "10": { "wallP95Ms": 2000, "layoutP95Ms": 700, "maxBatchMs": 50 },
+    "100": { "wallP95Ms": 8000, "layoutP95Ms": 4000, "maxBatchMs": 50 },
+    "500": { "wallP95Ms": 30000, "layoutP95Ms": 18000, "maxBatchMs": 50 }
+  }
+}
