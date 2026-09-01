@@ -1,0 +1,197 @@
+const textMap = (root) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const nodes = []
+  let total = 0
+  let node
+  while ((node = walker.nextNode())) {
+    const start = total
+    total += node.data.length
+    nodes.push({ node, start, end: total })
+  }
+  const text = root.textContent ?? ""
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" })
+  const boundaries = [0, ...[...segmenter.segment(text)].map(({ index }) => index), text.length]
+    .filter((offset, index, values) => index === 0 || offset !== values[index - 1])
+  return { nodes, total, text, boundaries }
+}
+
+const positionAt = (map, offset) => {
+  const entry = map.nodes.find(({ end }) => offset <= end) ?? map.nodes.at(-1)
+  if (!entry) return { node: mapRootFallback(map), offset: 0 }
+  return { node: entry.node, offset: Math.max(0, Math.min(entry.node.data.length, offset - entry.start)) }
+}
+
+const mapRootFallback = (map) => map.nodes[0]?.node ?? document.createTextNode("")
+
+const fragment = (source, map, start, end) => {
+  const range = document.createRange()
+  const from = positionAt(map, start)
+  const to = positionAt(map, end)
+  range.setStart(from.node, from.offset)
+  range.setEnd(to.node, to.offset)
+  const shell = source.cloneNode(false)
+  if (start > 0) shell.removeAttribute("id")
+  shell.dataset.h2pFragment = start === 0 ? (end === map.total ? "only" : "first") : (end === map.total ? "last" : "middle")
+  shell.append(range.cloneContents())
+  return shell
+}
+
+const boundaryAtOrBefore = (boundaries, offset) => {
+  let low = 0
+  let high = boundaries.length - 1
+  let best = 0
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    if (boundaries[middle] <= offset) {
+      best = middle
+      low = middle + 1
+    } else high = middle - 1
+  }
+  return best
+}
+
+const preferredBreak = (map, startIndex, endIndex) => {
+  const start = map.boundaries[startIndex]
+  const end = map.boundaries[endIndex]
+  const text = map.text
+  const slice = text.slice(start, end)
+  const match = [...slice.matchAll(/[\s,.;:!?，。；：！？、)）\]]+/g)].at(-1)
+  if (!match?.index) return endIndex
+  const candidate = start + match.index + match[0].length
+  return candidate >= start + Math.floor(slice.length * 0.72)
+    ? boundaryAtOrBefore(map.boundaries, candidate)
+    : endIndex
+}
+
+const lineCount = (map, startIndex, endIndex, metrics) => {
+  const range = document.createRange()
+  const from = positionAt(map, map.boundaries[startIndex])
+  const to = positionAt(map, map.boundaries[endIndex])
+  range.setStart(from.node, from.offset)
+  range.setEnd(to.node, to.offset)
+  const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
+  metrics.geometryReads += rects.length
+  return rects.reduce((lines, rect) => {
+    if (lines.some((top) => Math.abs(top - rect.top) < 0.75)) return lines
+    lines.push(rect.top)
+    return lines
+  }, []).length
+}
+
+const lineTopAt = (map, index, metrics) => {
+  if (index >= map.boundaries.length - 1) return undefined
+  const range = document.createRange()
+  const from = positionAt(map, map.boundaries[index])
+  const to = positionAt(map, map.boundaries[index + 1])
+  range.setStart(from.node, from.offset)
+  range.setEnd(to.node, to.offset)
+  const rect = [...range.getClientRects()].find((candidate) => candidate.width > 0 && candidate.height > 0)
+  metrics.geometryReads += 1
+  return rect?.top
+}
+
+const linePolicyBreak = (source, map, startIndex, endIndex, writer) => {
+  for (const offset of writer.lineFootnoteOffsets(source)) {
+    const callIndex = boundaryAtOrBefore(map.boundaries, offset)
+    if (callIndex < endIndex || callIndex <= startIndex) continue
+    const callTop = lineTopAt(map, callIndex, writer.metrics)
+    if (callTop === undefined) continue
+    let low = startIndex
+    let high = callIndex
+    let first = callIndex
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2)
+      const top = lineTopAt(map, middle, writer.metrics)
+      if (top !== undefined && top >= callTop - 0.75) {
+        first = middle
+        high = middle - 1
+      } else low = middle + 1
+    }
+    if (first > startIndex && first <= endIndex) return first
+  }
+  return endIndex
+}
+
+function* applyLineRules(map, startIndex, endIndex, writer, lineRules) {
+  if (endIndex === map.boundaries.length - 1) return endIndex
+  const orphans = Math.max(1, Number.parseInt(lineRules.orphans, 10) || 2)
+  const widows = Math.max(1, Number.parseInt(lineRules.widows, 10) || 2)
+  const currentLines = lineCount(map, startIndex, endIndex, writer.metrics)
+  yield
+  if (currentLines < orphans && writer.items > 0) {
+    return startIndex
+  }
+  const remainingLines = lineCount(map, endIndex, map.boundaries.length - 1, writer.metrics)
+  yield
+  if (remainingLines >= widows) {
+    return endIndex
+  }
+
+  let low = startIndex + 1
+  let high = endIndex - 1
+  let best = startIndex
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    const lines = lineCount(map, middle, map.boundaries.length - 1, writer.metrics)
+    yield
+    if (lines >= widows) {
+      best = middle
+      low = middle + 1
+    } else high = middle - 1
+  }
+  if (best <= startIndex || writer.items === 0) return best > startIndex ? best : endIndex
+  const bestLines = lineCount(map, startIndex, best, writer.metrics)
+  yield
+  return bestLines >= orphans ? best : endIndex
+}
+
+function* bestEndForPage(source, map, startIndex, writer, path, lineRules) {
+  let low = startIndex + 1
+  let high = map.boundaries.length - 1
+  let best = startIndex
+
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    const candidate = fragment(source, map, map.boundaries[startIndex], map.boundaries[middle])
+    if (writer.canFit(source, candidate, path)) {
+      best = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+    yield
+  }
+
+  const preferred = preferredBreak(map, startIndex, best)
+  const ruled = yield* applyLineRules(map, startIndex, preferred, writer, lineRules)
+  return linePolicyBreak(source, map, startIndex, ruled, writer)
+}
+
+export const canSplitText = (element) => {
+  if (!element.textContent?.trim()) return false
+  return !element.querySelector("img, svg, canvas, video, table, pre")
+}
+
+export function* textPaginationSteps(source, writer, path = [], lineRules = {}) {
+  const map = textMap(source)
+  if (map.total === 0) return false
+  let startIndex = 0
+
+  while (startIndex < map.boundaries.length - 1) {
+    let endIndex = yield* bestEndForPage(source, map, startIndex, writer, path, lineRules)
+    if (endIndex <= startIndex && writer.items > 0) {
+      writer.nextPage()
+      continue
+    }
+    if (endIndex <= startIndex) endIndex = startIndex + 1
+
+    const piece = fragment(source, map, map.boundaries[startIndex], map.boundaries[endIndex])
+    if (!writer.tryPlace(source, piece, path)) {
+      writer.forcePlace(source, piece, path, source.tagName.toLowerCase())
+    }
+    yield
+    startIndex = endIndex
+    if (startIndex < map.boundaries.length - 1) writer.nextPage()
+  }
+  return true
+}
