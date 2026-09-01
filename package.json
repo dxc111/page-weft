@@ -1,0 +1,36 @@
+{
+  "name": "html2pdf-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first HTML to PDF studio with a dependency-free pagination engine",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/src/server.js",
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:page-rules": "node scripts/page-rules-smoke.mjs",
+    "smoke:margin-boxes": "node scripts/margin-boxes-smoke.mjs",
+    "smoke:list-footnotes": "node scripts/list-footnote-smoke.mjs",
+    "smoke:footnote-continuation": "node scripts/footnote-continuation-smoke.mjs",
+    "smoke:resources": "node scripts/resources-smoke.mjs",
+    "smoke:page-sides": "node scripts/page-sides-smoke.mjs",
+    "smoke:timeout": "node scripts/timeout-smoke.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
+    "benchmark:quick": "BENCHMARK_RUNS=1 node scripts/benchmark.mjs",
+    "test": "node --import tsx --test test/**/*.test.ts",
+    "check": "pnpm run build && pnpm test"
+  },
+  "dependencies": {
+    "effect": "3.22.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  }
+}
