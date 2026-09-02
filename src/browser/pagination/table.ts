@@ -1,29 +1,6 @@
 // TypeScript source; bundled for the browser runtime.
 import type { PageWriter } from "./page-writer.js"
-
-type TableGroup = Readonly<{
-  sourceBody: HTMLTableSectionElement
-  rows: ReadonlyArray<HTMLTableRowElement>
-}>
-
-const rowGroups = (rows: ReadonlyArray<HTMLTableRowElement>) => {
-  const groups: HTMLTableRowElement[][] = []
-  let index = 0
-  while (index < rows.length) {
-    const group: HTMLTableRowElement[] = []
-    let finalIndex = index
-    do {
-      const row = rows[index]!
-      group.push(row)
-      for (const cell of row.cells) {
-        finalIndex = Math.max(finalIndex, index + Math.max(1, cell.rowSpan) - 1)
-      }
-      index += 1
-    } while (index <= finalIndex && index < rows.length)
-    groups.push(group)
-  }
-  return groups
-}
+import { buildTableGrid, replaceGridRows } from "./table-grid.js"
 
 const inferredColumns = (table: HTMLTableElement) => {
   if (table.querySelector(":scope > colgroup")) return null
@@ -53,7 +30,9 @@ const shellFor = (
   for (const child of table.children) {
     const tag = child.tagName
     if (tag === "COLGROUP" || (tag === "CAPTION" && first) || tag === "THEAD") {
-      shell.append(child.cloneNode(true))
+      const repeated = child.cloneNode(true) as HTMLElement
+      if (!first) stripRepeatedIds(repeated)
+      shell.append(repeated)
     }
   }
   if (columns) shell.prepend(columns.cloneNode(true))
@@ -61,89 +40,63 @@ const shellFor = (
 }
 
 const stripRepeatedIds = (node: HTMLElement) => {
+  node.removeAttribute("id")
   node.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"))
 }
 
-const tableGroups = (table: HTMLTableElement): TableGroup[] => [...table.tBodies].flatMap((body) =>
-  rowGroups([...body.rows]).map((rows) => ({ sourceBody: body, rows }))
-)
-
 export const canPaginateTable = (table: HTMLTableElement) =>
   [...table.tBodies].some((body) => body.rows.length > 0)
-
-const appendGroup = (
-  shell: HTMLTableElement,
-  group: TableGroup,
-  bodies: Map<HTMLTableSectionElement, HTMLTableSectionElement>
-) => {
-  let body = bodies.get(group.sourceBody)
-  if (!body) {
-    body = group.sourceBody.cloneNode(false) as HTMLTableSectionElement
-    shell.append(body)
-    bodies.set(group.sourceBody, body)
-  }
-  const clones = group.rows.map((row) => row.cloneNode(true) as HTMLTableRowElement)
-  clones.forEach((row) => body.append(row))
-  return () => {
-    clones.forEach((row) => row.remove())
-    if (!body.children.length) {
-      body.remove()
-      bodies.delete(group.sourceBody)
-    }
-  }
-}
 
 export function* tablePaginationSteps(
   table: HTMLTableElement,
   writer: PageWriter,
   path: ReadonlyArray<HTMLElement> = []
 ): Generator<void, boolean, void> {
-  const groups = tableGroups(table)
-  if (groups.length === 0) return false
+  const grid = buildTableGrid(table)
+  if (grid.rows.length === 0) return false
 
   const columns = inferredColumns(table)
-  let groupIndex = 0
+  let rowIndex = 0
   let fragmentIndex = 0
 
-  while (groupIndex < groups.length) {
+  while (rowIndex < grid.rows.length) {
     const first = fragmentIndex === 0
     const shell = shellFor(table, first, columns)
-    const bodies = new Map<HTMLTableSectionElement, HTMLTableSectionElement>()
+    replaceGridRows(shell, grid, rowIndex, rowIndex + 1)
     const trial = writer.startTrial(table, shell, path)
-    let accepted = 0
+    let acceptedEnd = rowIndex
+    let candidateEnd = rowIndex + 1
 
-    while (groupIndex < groups.length) {
-      const removeGroup = appendGroup(shell, groups[groupIndex]!, bodies)
+    while (candidateEnd <= grid.rows.length) {
+      replaceGridRows(shell, grid, rowIndex, candidateEnd)
+      trial.refresh()
       if (trial.fits()) {
-        accepted += 1
-        groupIndex += 1
-      } else {
-        removeGroup()
-        trial.refresh()
-        yield
-        break
-      }
+        acceptedEnd = candidateEnd
+        candidateEnd += 1
+      } else break
       yield
     }
 
-    if (accepted === 0 && writer.items > 0) {
+    if (acceptedEnd === rowIndex && writer.items > 0) {
       trial.dispose()
       writer.nextPage()
       continue
     }
 
-    if (accepted === 0) {
+    if (acceptedEnd === rowIndex) {
       trial.dispose()
-      appendGroup(shell, groups[groupIndex]!, bodies)
-      groupIndex += 1
+      replaceGridRows(shell, grid, rowIndex, rowIndex + 1)
+      rowIndex += 1
       writer.forcePlace(table, shell, path, "table row group")
     } else {
-      if (!first) stripRepeatedIds(shell)
+      replaceGridRows(shell, grid, rowIndex, acceptedEnd)
+      trial.refresh()
       trial.commit()
+      rowIndex = acceptedEnd
     }
 
     fragmentIndex += 1
-    if (groupIndex < groups.length) writer.nextPage()
+    if (rowIndex < grid.rows.length) writer.nextPage()
     yield
   }
 
