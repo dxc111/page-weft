@@ -10,13 +10,13 @@ import { CliUsageError, parseCliOptions, type CliOptions } from "./cli-options.j
 import { decodeRenderRequest } from "./contract.js"
 import { renderPdf } from "./headless/render-pdf.js"
 
-const help = `html2pdf-studio
+const help = `Pageweft
 
 使用本机 Chrome/Chromium 将 HTML 直接导出为 PDF。
 
 用法：
-  html2pdf-studio <input.html> [options]
-  html2pdf-studio - --base-dir <目录> --output <文件|-> [options]
+  pageweft <input.html> [options]
+  pageweft - --base-dir <目录> --output <文件|-> [options]
 
 选项：
   -o, --output <文件|->       输出路径；- 表示 stdout

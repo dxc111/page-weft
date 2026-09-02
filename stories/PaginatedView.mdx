@@ -7,7 +7,7 @@ import { Meta } from '@storybook/addon-docs/blocks';
 浏览器入口以本项目已有的分页请求和报告为中心：构造时绑定视图容器，`render()` 接收一次完整分页请求，不复制第三方分页库的调用形状。
 
 ```ts
-import { PaginatedView } from "html2pdf-studio"
+import { PaginatedView } from "pageweft"
 
 const view = new PaginatedView(document.querySelector("#preview")!)
 const result = await view.render({
@@ -50,4 +50,4 @@ view.destroy()                 // 移除 iframe
 
 连续 `render()` 使用 latest-wins：过期请求以 `PaginatedViewSupersededError` 结束，不能覆盖最新页面。
 
-显式入口 `html2pdf-studio/browser` 与包根入口等价。它们都是 browser-safe bundle，不导入 Puppeteer、Node 内置模块或 CLI。Node PDF 接口位于 `html2pdf-studio/node`，CLI 则由 `npx html2pdf-studio input.html` 调用。
+显式入口 `pageweft/browser` 与包根入口等价。它们都是 browser-safe bundle，不导入 Puppeteer、Node 内置模块或 CLI。Node PDF 接口位于 `pageweft/node`，CLI 则由安装本地包后的 `npx --no-install pageweft input.html` 调用。

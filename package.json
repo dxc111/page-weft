@@ -1,8 +1,8 @@
 {
-  "name": "html2pdf-studio",
+  "name": "pageweft",
   "version": "0.1.0",
   "private": false,
-  "description": "Local-first HTML to PDF studio with a dependency-free pagination engine",
+  "description": "Local-first HTML pagination, browser preview, and PDF export",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -21,7 +21,7 @@
     }
   },
   "bin": {
-    "html2pdf-studio": "./dist/cli.js"
+    "pageweft": "./dist/cli.js"
   },
   "files": [
     "dist",

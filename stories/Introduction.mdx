@@ -2,15 +2,17 @@ import { Meta } from '@storybook/addon-docs/blocks';
 
 <Meta title="开始/安装与使用" />
 
-# html2pdf-studio
+# Pageweft
 
 项目的生产源码统一使用 TypeScript。npm 包中的 JavaScript 位于 `dist/`，是构建产物，不是第二套手写源码。
+
+当前 npm 包尚未发布。在此仓库运行 `pnpm pack`，然后在调用方项目中使用 `npm install /path/to/pageweft-0.1.0.tgz` 安装本地包。
 
 ## CLI 直接导出
 
 ```bash
-npx html2pdf-studio article.html
-npx html2pdf-studio article.html -o article.pdf --report article.report.json
+npx --no-install pageweft article.html
+npx --no-install pageweft article.html -o article.pdf --report article.report.json
 ```
 
 CLI 不启动服务。可用 `--executable-path` 指定 Chrome/Chromium；相对资源默认以 HTML 文件目录为根。
@@ -18,7 +20,7 @@ CLI 不启动服务。可用 `--executable-path` 指定 Chrome/Chromium；相对
 ## Node 库入口
 
 ```ts
-import { renderPdf } from "html2pdf-studio/node"
+import { renderPdf } from "pageweft/node"
 
 const result = await renderPdf(request, { baseDirectory: process.cwd() })
 console.log(result.bytes, result.report)

@@ -14,7 +14,7 @@ const manifest = JSON.parse(await readFile("package.json", "utf8")) as PackageMa
 describe("published package interface", () => {
   it("declares an executable, a library entry, and an allowlisted payload", () => {
     assert.equal(manifest.private, false)
-    assert.equal(manifest.bin?.["html2pdf-studio"], "./dist/cli.js")
+    assert.equal(manifest.bin?.["pageweft"], "./dist/cli.js")
     assert.ok(manifest.exports?.["."], "missing root library export")
     assert.ok(manifest.exports?.["./browser"], "missing explicit browser export")
     assert.ok(manifest.exports?.["./node"], "missing Node library export")

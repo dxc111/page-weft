@@ -1,29 +1,50 @@
-# html2pdf-studio
+# Pageweft
 
-一个本地优先、MIT 许可的 HTML 分页与 PDF 导出包。分页内核为本项目独立实现；没有复制 Paged.js 的接口或内部结构，也不依赖第三方分页库。
+**把 HTML 排成可预览、可导出的分页文档。**
 
-生产源码统一为 TypeScript。npm 包中的 JavaScript 全部位于 `dist/`，由 tsup 构建生成。
+Pageweft 是一个本地优先的 TypeScript 工具，提供浏览器分页预览、Node PDF 接口和命令行导出，适合文章、报告及图文混排文档。名称由 Page（页面）与 Weft（纬线）组成，表达把文本、图片、表格和脚注组织成页面。
 
-## 安装与运行要求
+分页内核独立实现，使用 Chromium 的布局能力完成测量与分页，不依赖第三方分页库。浏览器和 Node 共享分页逻辑；PDF 由 Chromium 原生打印生成。项目采用 [MIT 许可证](LICENSE)。
+
+| 使用方式 | 入口 | 输出 |
+| --- | --- | --- |
+| 在 Web 应用中嵌入分页预览 | `pageweft` 或 `pageweft/browser` | 分页 DOM、页数和诊断报告 |
+| 在 Node 中生成 PDF | `pageweft/node` | PDF 字节和诊断报告 |
+| 从文件或 stdin 导出 | `pageweft` CLI | PDF 文件或 stdout，可选 JSON 报告 |
+| 交互试排 HTML/CSS | Pageweft Studio | 浏览器内分页预览 |
+
+## 快速开始
+
+需要 Node.js 20+、pnpm 10，以及本机 Chrome/Chromium 120+。浏览器预览同样要求 Chromium 120+。Node 通过 `puppeteer-core` 使用已有浏览器，安装时不会下载浏览器。
+
+当前 npm 包尚未发布，可从源码运行：
 
 ```bash
-npm install html2pdf-studio
+git clone https://github.com/dxc111/html2pdf.git
+cd html2pdf
+pnpm install
+pnpm run build
+printf '<h1>Hello, Pageweft</h1>' | node dist/cli.js - --base-dir . --output hello.pdf
 ```
 
-- 浏览器预览：Chromium 120+；
-- Node/CLI：Node.js 20+，以及本机 Chrome/Chromium；
-- Node 入口使用 `puppeteer-core`，不会下载或捆绑浏览器。
+找不到浏览器时，可设置 `CHROMIUM_EXECUTABLE_PATH`，或在 CLI 中传入 `--executable-path /path/to/chrome`。
+
+在其他项目中使用库或 CLI 时，先在此仓库运行 `pnpm pack`，再安装生成的本地包：
+
+```bash
+npm install /path/to/pageweft-0.1.0.tgz
+```
 
 ## 浏览器分页预览
 
-浏览器入口直接在宿主浏览器内完成分页，结果是 DOM 页面。它不调用 CLI、Node 服务或任何 `/api/render` 接口，也不把浏览器预览伪装成 PDF。
+在页面中准备一个 `#preview` 容器，然后通过 Vite 等支持 npm 包导入的构建工具使用浏览器入口。分页在宿主浏览器内完成，无需启动 Node 或 HTTP 渲染服务。
 
 ```ts
-import { PaginatedView } from "html2pdf-studio"
+import { PaginatedView } from "pageweft"
 
 const view = new PaginatedView(document.querySelector("#preview")!)
 const result = await view.render({
-  source: document.querySelector("#article")!,
+  source: "<article><h1>Hello, Pageweft</h1><p>从 HTML 开始分页。</p></article>",
   css: "article { font: 16px/1.7 serif }",
   format: "A4",
   landscape: false,
@@ -32,10 +53,13 @@ const result = await view.render({
 })
 
 console.log(result.pageCount, result.report)
-view.destroy()
 ```
 
-`source` 可为 HTML 字符串、`Element` 或 `DocumentFragment`。视图位于内部 iframe，分页 CSS 不会清空或污染宿主页面。连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束。名称刻意避开 Electron 的 `BrowserView`；`html2pdf-studio/browser` 是包根入口的显式别名。
+`source` 支持 HTML 字符串、`Element` 和 `DocumentFragment`。分页 CSS 在内部 iframe 中隔离。结果包含 `pages`、`frame`、`pageCount` 和 `report`；不再需要预览时调用 `view.destroy()` 释放视图。
+
+连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束，调用方应处理这一取消结果。`pageweft/browser` 是包根入口的显式别名。
+
+### 脚本与失败处理
 
 浏览器脚本默认不执行。确需执行输入脚本时，应显式启用，并由宿主代码决定失败后的行为：
 
@@ -49,7 +73,7 @@ const result = await view.render({
   oversizeMode: "scale",
   scripts: { enabled: true, ready: "signal", timeoutMs: 5_000 },
   failurePolicy: failure => {
-    if (failure.code === "RESOURCE_ERROR") {
+    if (failure.code === "RESOURCE_ERROR" && failure.sourceRef) {
       return {
         action: "replace",
         fragment: { html: "<p class='asset-fallback'>资源不可用</p>" }
@@ -69,7 +93,7 @@ Node 入口只负责 headless 渲染并返回字节与报告，不替调用方�
 
 ```ts
 import { writeFile } from "node:fs/promises"
-import { renderPdf } from "html2pdf-studio/node"
+import { renderPdf } from "pageweft/node"
 
 const output = await renderPdf({
   html: "<article><h1>Hello</h1></article>",
@@ -88,16 +112,16 @@ await writeFile("article.pdf", output.bytes)
 console.log(output.report)
 ```
 
-Node 与浏览器入口共享输入快照、Failure Policy 和分页语义；最终像素仍可能因 Chromium 版本、字体和宿主资源不同而变化。Node 默认阻止远程 HTTP(S) 子资源；相对资源只可读取 `baseDirectory` 内文件。
+Node 与浏览器入口共享输入快照、Failure Policy 和分页语义；最终像素仍可能因 Chromium 版本、字体和宿主资源不同而变化。Node 默认阻止远程 HTTP(S) 子资源；相对资源只可读取 `baseDirectory` 内文件。需要远程资源时，在第二个参数中设置 `allowRemoteResources: true`；`scripts`、`failurePolicy`、`timeoutMs` 和 `signal` 也通过第二个参数传入。
 
 ## CLI
 
-CLI 直接调用 Node headless adapter，不启动服务：
+在已安装本地包的项目中运行以下命令。源码目录中可将 `npx --no-install pageweft` 替换为 `node dist/cli.js`。CLI 直接调用 Node 接口导出 PDF：
 
 ```bash
-npx html2pdf-studio article.html
-npx html2pdf-studio article.html -o article.pdf --report article.report.json
-cat article.html | npx html2pdf-studio - --base-dir . --output article.pdf
+npx --no-install pageweft article.html
+npx --no-install pageweft article.html -o article.pdf --report article.report.json
+cat article.html | npx --no-install pageweft - --base-dir . --output article.pdf
 ```
 
 常用选项：
@@ -107,8 +131,8 @@ cat article.html | npx html2pdf-studio - --base-dir . --output article.pdf
 - `--oversize scale|overflow`、`--no-background`；
 - `--allow-remote`：显式允许远程子资源；
 - `--scripts --script-ready load|signal --script-timeout 5000`：执行输入脚本；
-- `--error-policy abort|continue|skip`：选择内置失败策略；
-- `--config html2pdf.config.mjs`：显式加载导出 `failurePolicy` 的可信本地 ESM；
+- `--scripts --error-policy abort|continue|skip`：选择内置失败策略；
+- `--scripts --config pageweft.config.mjs`：显式加载导出 `failurePolicy` 的可信本地 ESM；
 - `--executable-path /path/to/chrome`：指定浏览器；
 - `--force`：覆盖已有输出。
 
@@ -116,7 +140,7 @@ CLI 默认拒绝覆盖文件。退出码 `1` 表示参数/输入错误，`2` 表
 
 ## 静态 Studio 与 Storybook
 
-`dist/public/` 是完全静态的浏览器 Studio，可由任意静态文件服务器托管；页面仍只使用宿主浏览器分页，不需要 CLI 服务。Storybook 维护安装说明、接口语义和分页验收样稿：
+构建后的 `dist/public/` 是 Pageweft Studio，可将该目录作为站点根目录交给静态文件服务器托管。它支持编辑 HTML/CSS、调整纸张与页边距并查看分页 DOM。Storybook 提供接口文档和分页样稿，默认开发地址为 `http://localhost:6006`：
 
 ```bash
 pnpm storybook
@@ -131,14 +155,23 @@ pnpm run typecheck
 pnpm test
 pnpm run build
 pnpm run test:browser
+pnpm run test:node
 pnpm run test:package
 pnpm run build:storybook
 ```
 
-`pnpm check` 串行执行完整门禁。真实浏览器验收覆盖 `PaginatedView` 独立运行、脚本稳定快照、Failure Policy、latest-wins、Node PDF、CLI 与打包后 CLI。`npm pack`/`pnpm pack` 只包含 `dist/`、README 和许可证。
+`pnpm check` 串行执行以上验证。测试覆盖分页内核、浏览器预览、脚本快照、Failure Policy、Node PDF、CLI 和打包后使用。生产源码位于 `src/`，`dist/` 由 tsup 生成；打包包含 `dist/`、包清单、README 和许可证。
 
 ## 能力边界
 
-当前已覆盖普通块、grapheme 安全文本切片、列表延续、表格行组、脚注、常用 `@page`、`:first` 页边距覆盖、forced break、超高元素策略和分页诊断。flex/grid 内部分片、named pages、running content、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整，详见[架构](docs/architecture.md)与[分页需求](docs/pagination-requirements.md)。
+当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页、超高元素策略和分页诊断。
+
+flex/grid 内部分片、命名页面、随章节变化的页眉页脚（running content）、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整。复杂文档应使用实际 HTML、字体和资源验证分页结果；完整需求状态见[分页需求](docs/pagination-requirements.md)。
 
 脚本 sandbox 能隔离 DOM 权限，但不是抵御 CPU/内存耗尽的多租户安全边界；CLI 配置模块作为宿主代码运行，只能加载可信文件。
+
+## 进一步阅读
+
+- [分层架构](docs/architecture.md)：模块职责、公开入口和生命周期。
+- [浏览器预览与 PDF 导出分离](docs/adr/0001-separate-browser-preview-from-headless-export.md)：设计决策与约束。
+- [开源方案对比](docs/html-to-pdf-open-source-research.md)：不同渲染与分页方案的适用场景。

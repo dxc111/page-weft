@@ -1,8 +1,8 @@
-# html2pdf-studio 分层架构
+# Pageweft 分层架构
 
 ## 1. 架构约束
 
-html2pdf-studio 从 W3C 规范以及同类项目的公开能力提炼需求，但分页算法、状态、诊断和公开接口均按本项目实现设计，不复制 Paged.js 或 Vivliostyle 的内部结构。
+Pageweft 从 W3C 规范以及同类项目的公开能力提炼需求，但分页算法、状态、诊断和公开接口均按本项目实现设计，不复制 Paged.js 或 Vivliostyle 的内部结构。
 
 v1 固定以下边界：
 
@@ -116,10 +116,10 @@ CLI 是最外层 adapter，负责 stdin/文件输入、CSS 文件、输出覆盖
 
 | 入口 | 环境 | 输出 | 允许的依赖 |
 |---|---|---|---|
-| `html2pdf-studio` | Chromium 120+ | DOM pages/report | Web Platform |
-| `html2pdf-studio/browser` | Chromium 120+ | DOM pages/report | Web Platform |
-| `html2pdf-studio/node` | Node 20+ | PDF bytes/report | Node + puppeteer-core |
-| `html2pdf-studio` bin | shell | PDF file/stdout + report | Node entry + filesystem |
+| `pageweft` | Chromium 120+ | DOM pages/report | Web Platform |
+| `pageweft/browser` | Chromium 120+ | DOM pages/report | Web Platform |
+| `pageweft/node` | Node 20+ | PDF bytes/report | Node + puppeteer-core |
+| `pageweft` bin | shell | PDF file/stdout + report | Node entry + filesystem |
 | `dist/public/` | static host | Browser Studio | Browser entry only |
 
 包根入口必须保持 browser-safe。任何 Node-only export 都只能出现在 `/node` 或 CLI bundle。
