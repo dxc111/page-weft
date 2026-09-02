@@ -2,7 +2,10 @@
 <html lang="zh-CN">
 <head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Browser import acceptance</title></head>
 <body>
-  <main id="source"><h1>浏览器 npm 导入验收</h1></main>
+  <main id="source" class="document-source">
+    <section id="cover"><h1>浏览器满版封面</h1></section>
+    <h1 class="body-heading">浏览器 npm 导入验收</h1>
+  </main>
   <div id="preview"></div>
   <script type="module">
     const source = document.querySelector("#source")
@@ -26,13 +29,24 @@
         oversizeMode: "scale"
       })
       const frameDocument = result.frame.contentDocument
+      const firstPage = result.pages[0]
+      const secondPage = result.pages[1]
+      const cover = frameDocument?.querySelector("#cover")
+      const firstRect = firstPage?.getBoundingClientRect()
+      const coverRect = cover?.getBoundingClientRect()
       globalThis.__HTML2PDF_ACCEPTANCE__ = {
         pageCount: result.pageCount,
         pages: result.pages.length,
         title: result.frame.title,
         frameHeight: result.frame.getBoundingClientRect().height,
-        headingColor: frameDocument ? getComputedStyle(frameDocument.querySelector("h1")).color : "",
-        canvasColor: frameDocument ? getComputedStyle(frameDocument.body).backgroundColor : ""
+        headingColor: frameDocument ? getComputedStyle(frameDocument.querySelector(".body-heading")).color : "",
+        canvasColor: frameDocument ? getComputedStyle(frameDocument.body).backgroundColor : "",
+        firstPadding: firstPage ? Number.parseFloat(getComputedStyle(firstPage).paddingTop) : -1,
+        secondPadding: secondPage ? Number.parseFloat(getComputedStyle(secondPage).paddingTop) : -1,
+        coverInsets: firstRect && coverRect
+          ? [coverRect.left - firstRect.left, coverRect.top - firstRect.top,
+            firstRect.right - coverRect.right, firstRect.bottom - coverRect.bottom]
+          : []
       }
       document.documentElement.dataset.status = "ready"
     } catch (error) {

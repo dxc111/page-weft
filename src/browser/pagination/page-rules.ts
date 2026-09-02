@@ -79,7 +79,7 @@ const activePageRules = (sheet: CSSStyleSheet | null): CSSPageRule[] => {
         if (matchMedia(rule.conditionText).matches) visit(rule.cssRules)
       } else if (rule instanceof CSSSupportsRule) {
         if (CSS.supports(rule.conditionText)) visit(rule.cssRules)
-      } else if (rule instanceof CSSPageRule && !rule.selectorText?.trim()) {
+      } else if (rule instanceof CSSPageRule) {
         found.push(rule)
       } else if ("cssRules" in rule) {
         visit((rule as CSSGroupingRule).cssRules)
@@ -126,7 +126,13 @@ export const resolvePageGeometry = (request: RenderRequest, sheet: CSSStyleSheet
   const fallback = fallbackSizes[request.format]
   const oriented: PaperSize = request.landscape ? [fallback[1], fallback[0]] : fallback
   const rules = activePageRules(sheet)
-  const sizeValue = rules.reduce((value, rule) => rule.style.getPropertyValue("size") || value, "")
+  const baseRules = rules.filter((rule) => !rule.selectorText?.trim())
+  const firstRules = rules.filter((rule) => rule.selectorText?.trim() === ":first")
+  const sizeValue = baseRules.reduce((value, rule) => rule.style.getPropertyValue("size") || value, "")
   const [width, height] = parseSize(sizeValue, oriented)
-  return { width, height, margins: marginsFrom(rules, width, height, request.marginMm) }
+  const margins = marginsFrom(baseRules, width, height, request.marginMm)
+  const firstPageMargins = firstRules.length > 0
+    ? marginsFrom([...baseRules, ...firstRules], width, height, request.marginMm)
+    : undefined
+  return { width, height, margins, ...(firstPageMargins ? { firstPageMargins } : {}) }
 }

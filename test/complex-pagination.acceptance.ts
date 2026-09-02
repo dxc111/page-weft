@@ -160,4 +160,65 @@ describe("complex pagination scenarios", () => {
       assert.deepEqual(state.outputIds, state.sourceIds)
     } finally { await page.close() }
   })
+
+  it("lets the first page bleed while later pages keep their page margins", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.setContent("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>")
+      await page.emulateMediaType("print")
+      await page.addScriptTag({ path: runtimePath, type: "module" })
+      const state = await page.evaluate(async () => {
+        const request = {
+          html: `<section class="cover"><h1>满版封面</h1></section>
+            <article><h2>正文</h2><p>${"正文页边距验证。".repeat(120)}</p></article>`,
+          css: `@page {
+              size: A4;
+              margin: 16mm 14mm 18mm;
+              @top-center { content: "REPORT HEADER"; }
+              @bottom-center { content: "PAGE " counter(page) " / " counter(pages); }
+            }
+            @page:first {
+              margin: 0;
+              @top-center { content: none; }
+              @bottom-center { content: none; }
+            }
+            body { margin: 0; font: 14px/1.6 sans-serif; }
+            .cover {
+              width: 210mm; height: 297mm; box-sizing: border-box;
+              padding: 18mm; color: white; background: rgb(20, 58, 99);
+              break-after: page;
+            }
+            article { box-sizing: border-box; }`,
+          format: "A4" as const,
+          landscape: false,
+          printBackground: true,
+          marginMm: 14,
+          oversizeMode: "overflow" as const
+        }
+        const report = await (globalThis as typeof globalThis & {
+          renderForPdf: (value: typeof request) => Promise<{
+            pageCount: number
+            diagnostics: { pageOverflow: { count: number } }
+          }>
+        }).renderForPdf(request)
+        const pages = [...document.querySelectorAll<HTMLElement>(".h2p-page")]
+        const firstBody = pages[0]?.querySelector<HTMLElement>(".h2p-page-body")?.getBoundingClientRect()
+        const secondBody = pages[1]?.querySelector<HTMLElement>(".h2p-page-body")?.getBoundingClientRect()
+        const cover = pages[0]?.querySelector<HTMLElement>(".cover")?.getBoundingClientRect()
+        return {
+          pageCount: report.pageCount,
+          overflowCount: report.diagnostics.pageOverflow.count,
+          firstBody: [firstBody?.width ?? 0, firstBody?.height ?? 0].map((pixels) => pixels * 25.4 / 96),
+          secondBody: [secondBody?.width ?? 0, secondBody?.height ?? 0].map((pixels) => pixels * 25.4 / 96),
+          cover: [cover?.width ?? 0, cover?.height ?? 0].map((pixels) => pixels * 25.4 / 96)
+        }
+      })
+
+      assert.ok(state.pageCount >= 2)
+      assert.equal(state.overflowCount, 0)
+      assert.deepEqual(state.firstBody.map(Math.round), [210, 297])
+      assert.deepEqual(state.cover.map(Math.round), [210, 297])
+      assert.deepEqual(state.secondBody.map(Math.round), [182, 263])
+    } finally { await page.close() }
+  })
 })

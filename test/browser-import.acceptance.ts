@@ -64,6 +64,9 @@ describe("browser package import", () => {
           frameHeight: number
           headingColor: string
           canvasColor: string
+          firstPadding: number
+          secondPadding: number
+          coverInsets: ReadonlyArray<number>
         }
       }).__HTML2PDF_ACCEPTANCE__)
       assert.ok(result.pageCount >= 2)
@@ -72,6 +75,9 @@ describe("browser package import", () => {
       assert.ok(result.frameHeight > 1_000)
       assert.equal(result.headingColor, "rgb(36, 87, 166)")
       assert.equal(result.canvasColor, "rgb(237, 240, 244)")
+      assert.equal(result.firstPadding, 0)
+      assert.ok(result.secondPadding > 60 && result.secondPadding < 61)
+      assert.deepEqual(result.coverInsets.map(Math.round), [0, 0, 0, 0])
     } finally {
       await page.close()
     }

@@ -205,14 +205,24 @@ const installStyles = (request: RenderRequest, sourceCss: string, footnoteAreaCs
   sourceStyle.textContent = sourceCss
   document.head.append(sourceStyle)
   const geometry = resolvePageGeometry(request, sourceStyle.sheet)
-  const { width, height, margins } = geometry
+  const { width, height, margins, firstPageMargins } = geometry
   const contentWidth = width - margins.left - margins.right
   const contentHeight = height - margins.top - margins.bottom
+  const firstContentWidth = firstPageMargins
+    ? width - firstPageMargins.left - firstPageMargins.right
+    : contentWidth
+  const firstContentHeight = firstPageMargins
+    ? height - firstPageMargins.top - firstPageMargins.bottom
+    : contentHeight
   const style = document.createElement("style")
   style.textContent = `@page {
   size: ${width}mm ${height}mm;
   margin: ${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm;
 }
+${firstPageMargins ? `@page:first {
+  size: ${width}mm ${height}mm;
+  margin: ${firstPageMargins.top}mm ${firstPageMargins.right}mm ${firstPageMargins.bottom}mm ${firstPageMargins.left}mm;
+}` : ""}
 html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
 .h2p-source {
   position: absolute !important; left: -100000px !important; top: 0 !important;
@@ -227,6 +237,9 @@ html, body { margin: 0 !important; padding: 0 !important; background: white !imp
   background: white !important; break-after: auto !important;
   contain: layout style paint !important;
 }
+${firstPageMargins ? `.h2p-page:first-child {
+  width: ${firstContentWidth}mm !important; height: ${firstContentHeight}mm !important;
+}` : ""}
 .h2p-page-complete { break-after: page !important; }
 .h2p-page-content {
   width: 100% !important; height: 100% !important; min-width: 0 !important;
