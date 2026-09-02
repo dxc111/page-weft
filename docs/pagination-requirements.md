@@ -69,7 +69,7 @@
 
 | ID | 需求与官方依据 | 最小验收样例 | 当前状态 |
 |---|---|---|---|
-| P1-01 | `:first/:left/:right/:blank`、named pages 和 `page` 属性，页面状态按 [Page 3](https://www.w3.org/TR/css-page-3/#using-named-pages)传播 | 封面、章首、横向表、故意 blank；每类尺寸/边距/背景正确 | **无**：只有统一 `.h2p-page` |
+| P1-01 | `:first/:left/:right/:blank`、named pages 和 `page` 属性，页面状态按 [Page 3](https://www.w3.org/TR/css-page-3/#using-named-pages)传播 | 封面、章首、横向表、故意 blank；每类尺寸/边距/背景正确 | **部**：支持 `:first` 覆盖页边距，并已验证首页全出血、后续页边距及 margin boxes；其他伪类、named pages、可变尺寸和 page 属性未完成 |
 | P1-02 | 16 个 margin boxes 参与尺寸计算，支持 content、边框背景、对齐、溢出；见 [Page 3 margin boxes](https://www.w3.org/TR/css-page-3/#margin-boxes) | 四边各放长短内容、页码和图标；正文不得与 margin box 重叠 | **部**：把标准 margin boxes 交给 Chrome 131+ 原生打印实现，已对 top/bottom 做 3 页文本和图像验收；16 区、溢出与伪类组合矩阵未完成 |
 | P1-03 | page/pages、自定义 counter、`@counter-style` 与生成内容在 fragment、blank、named page 间 reset/set/increment 正确。[Page counters](https://www.w3.org/TR/css-page-3/#page-based-counters) | 罗马前言+阿拉伯正文+附录重置，`::before`/`attr()` 生成编号；TOC 与 margin box 一致 | **部**：原生 margin box 的 `page/pages` 已验证 1/3～3/3；自定义 counter、reset/set、blank/named page 尚未验收 |
 | P1-04 | named strings/running elements 支持 first/start/last/first-except，并在重排后稳定。[GCPM](https://www.w3.org/TR/css-gcpm-3/#running-headers-and-footers) | 章节标题跨页、章首页空页眉、左右页不同；长标题可控截断 | **无** |

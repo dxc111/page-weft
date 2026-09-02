@@ -139,6 +139,6 @@ pnpm run build:storybook
 
 ## 能力边界
 
-当前已覆盖普通块、grapheme 安全文本切片、列表延续、表格行组、脚注、常用 `@page`、forced break、超高元素策略和分页诊断。flex/grid 内部分片、named pages、running content、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整，详见[架构](docs/architecture.md)与[分页需求](docs/pagination-requirements.md)。
+当前已覆盖普通块、grapheme 安全文本切片、列表延续、表格行组、脚注、常用 `@page`、`:first` 页边距覆盖、forced break、超高元素策略和分页诊断。flex/grid 内部分片、named pages、running content、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整，详见[架构](docs/architecture.md)与[分页需求](docs/pagination-requirements.md)。
 
 脚本 sandbox 能隔离 DOM 权限，但不是抵御 CPU/内存耗尽的多租户安全边界；CLI 配置模块作为宿主代码运行，只能加载可信文件。
