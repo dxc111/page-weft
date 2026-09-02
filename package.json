@@ -1,21 +1,49 @@
 {
   "name": "html2pdf-studio",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "description": "Local-first HTML to PDF studio with a dependency-free pagination engine",
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    }
+  },
+  "bin": {
+    "html2pdf-studio": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "license": "MIT",
   "engines": {
     "node": ">=20"
   },
+  "packageManager": "pnpm@10.28.2",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "dev": "tsx watch src/server.ts",
-    "start": "node dist/src/server.js",
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev": "pnpm storybook",
+    "storybook": "storybook dev -p 6006 --disable-telemetry",
+    "build:storybook": "storybook build --output-dir storybook-static --disable-telemetry",
     "smoke": "node scripts/smoke.mjs",
     "smoke:page-rules": "node scripts/page-rules-smoke.mjs",
     "smoke:margin-boxes": "node scripts/margin-boxes-smoke.mjs",
     "smoke:list-footnotes": "node scripts/list-footnote-smoke.mjs",
+    "smoke:mixed-content": "node scripts/mixed-content-smoke.mjs",
     "smoke:footnote-continuation": "node scripts/footnote-continuation-smoke.mjs",
     "smoke:resources": "node scripts/resources-smoke.mjs",
     "smoke:page-sides": "node scripts/page-sides-smoke.mjs",
@@ -23,14 +51,30 @@
     "benchmark": "node scripts/benchmark.mjs",
     "benchmark:quick": "BENCHMARK_RUNS=1 node scripts/benchmark.mjs",
     "test": "node --import tsx --test test/**/*.test.ts",
-    "check": "pnpm run build && pnpm test"
+    "test:browser": "node --import tsx --test --test-concurrency=1 test/browser-import.acceptance.ts test/studio-browser.acceptance.ts",
+    "test:node": "node --import tsx --test --test-concurrency=1 test/node-render.acceptance.ts test/cli.acceptance.ts",
+    "test:package": "node --import tsx --test test/package.acceptance.ts",
+    "check": "pnpm run typecheck && pnpm test && pnpm run build && pnpm run test:browser && pnpm run test:node && pnpm run test:package && pnpm run build:storybook",
+    "prepack": "tsup"
   },
   "dependencies": {
-    "effect": "3.22.1"
+    "effect": "3.22.1",
+    "puppeteer-core": "^25.9.0"
   },
   "devDependencies": {
+    "@storybook/addon-docs": "10.5.10",
+    "@storybook/html": "10.5.10",
+    "@storybook/html-vite": "10.5.10",
     "@types/node": "^22.0.0",
+    "esbuild": "0.27.7",
+    "storybook": "10.5.10",
+    "tsup": "8.5.1",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }
