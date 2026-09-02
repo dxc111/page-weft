@@ -4,7 +4,10 @@ import type { PaginationMetrics } from "./metrics.js"
 const now = () => performance.now()
 const messageQueue: Array<() => void> = []
 const messageChannel = new MessageChannel()
+type UnrefMessagePort = MessagePort & { unref?: () => void }
 messageChannel.port1.onmessage = () => messageQueue.shift()?.()
+;(messageChannel.port1 as UnrefMessagePort).unref?.()
+;(messageChannel.port2 as UnrefMessagePort).unref?.()
 const defaultYield = (): Promise<void> => {
   const scheduler = (globalThis as typeof globalThis & {
     scheduler?: { yield?: () => Promise<void> }
@@ -25,6 +28,8 @@ export class LayoutRun<Task extends LayoutTask> {
   readonly #execute: (task: Task) => ReadonlyArray<Task> | void
   readonly #metrics: PaginationMetrics
   readonly #maxOperations: number
+  readonly #maxLayoutMs: number
+  readonly #startedAt: number
   #totalOperations = 0
   done: boolean
 
@@ -32,12 +37,14 @@ export class LayoutRun<Task extends LayoutTask> {
     tasks: ReadonlyArray<Task>,
     execute: (task: Task) => ReadonlyArray<Task> | void,
     metrics: PaginationMetrics,
-    limits: Readonly<{ maxOperations?: number }> = {}
+    limits: Readonly<{ maxOperations?: number; maxLayoutMs?: number }> = {}
   ) {
     this.#tasks = [...tasks].reverse()
     this.#execute = execute
     this.#metrics = metrics
     this.#maxOperations = limits.maxOperations ?? 1_000_000
+    this.#maxLayoutMs = limits.maxLayoutMs ?? 30_000
+    this.#startedAt = now()
     this.done = this.#tasks.length === 0
   }
 
@@ -63,6 +70,9 @@ export class LayoutRun<Task extends LayoutTask> {
       this.#totalOperations += 1
       if (this.#totalOperations > this.#maxOperations) {
         throw new Error(`布局操作超过安全上限 ${this.#maxOperations} 次`)
+      }
+      if (now() - this.#startedAt >= this.#maxLayoutMs) {
+        throw new Error(`布局耗时超过安全上限 ${this.#maxLayoutMs} ms`)
       }
     }
 
