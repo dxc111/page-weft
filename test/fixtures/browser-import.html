@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Browser import acceptance</title></head>
+<body>
+  <main id="source"><h1>浏览器 npm 导入验收</h1></main>
+  <div id="preview"></div>
+  <script type="module">
+    const source = document.querySelector("#source")
+    const target = document.querySelector("#preview")
+    for (let index = 1; index <= 72; index += 1) {
+      const paragraph = document.createElement("p")
+      paragraph.textContent = `第 ${index} 段验证 npm 浏览器入口、外部样式和真实分页视图。`
+      source.append(paragraph)
+    }
+    try {
+      const [{ PaginatedView }, css] = await Promise.all([
+        import("/dist/index.js"),
+        fetch("/test/fixtures/browser-import.css").then((response) => response.text())
+      ])
+      const result = await new PaginatedView(target).render({
+        source,
+        css,
+        format: "A4",
+        landscape: false,
+        marginMm: 16,
+        oversizeMode: "scale"
+      })
+      const frameDocument = result.frame.contentDocument
+      globalThis.__HTML2PDF_ACCEPTANCE__ = {
+        pageCount: result.pageCount,
+        pages: result.pages.length,
+        title: result.frame.title,
+        frameHeight: result.frame.getBoundingClientRect().height,
+        headingColor: frameDocument ? getComputedStyle(frameDocument.querySelector("h1")).color : "",
+        canvasColor: frameDocument ? getComputedStyle(frameDocument.body).backgroundColor : ""
+      }
+      document.documentElement.dataset.status = "ready"
+    } catch (error) {
+      document.documentElement.dataset.status = "error"
+      document.documentElement.dataset.error = error instanceof Error ? error.stack ?? error.message : String(error)
+    }
+  </script>
+</body>
+</html>
