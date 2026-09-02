@@ -1,9 +1,23 @@
-const textMap = (root) => {
+// TypeScript source; bundled for the browser runtime.
+import type { PaginationMetrics } from "./metrics.js"
+import type { PageWriter } from "./page-writer.js"
+
+type TextEntry = Readonly<{ node: Text; start: number; end: number }>
+type TextMap = Readonly<{
+  nodes: ReadonlyArray<TextEntry>
+  total: number
+  text: string
+  boundaries: ReadonlyArray<number>
+}>
+type LineRules = Readonly<{ orphans?: string; widows?: string }>
+
+const textMap = (root: HTMLElement): TextMap => {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-  const nodes = []
+  const nodes: TextEntry[] = []
   let total = 0
-  let node
+  let node: Node | null
   while ((node = walker.nextNode())) {
+    if (!(node instanceof Text)) continue
     const start = total
     total += node.data.length
     nodes.push({ node, start, end: total })
@@ -15,34 +29,34 @@ const textMap = (root) => {
   return { nodes, total, text, boundaries }
 }
 
-const positionAt = (map, offset) => {
+const positionAt = (map: TextMap, offset: number) => {
   const entry = map.nodes.find(({ end }) => offset <= end) ?? map.nodes.at(-1)
   if (!entry) return { node: mapRootFallback(map), offset: 0 }
   return { node: entry.node, offset: Math.max(0, Math.min(entry.node.data.length, offset - entry.start)) }
 }
 
-const mapRootFallback = (map) => map.nodes[0]?.node ?? document.createTextNode("")
+const mapRootFallback = (map: TextMap) => map.nodes[0]?.node ?? document.createTextNode("")
 
-const fragment = (source, map, start, end) => {
+const fragment = (source: HTMLElement, map: TextMap, start: number, end: number) => {
   const range = document.createRange()
   const from = positionAt(map, start)
   const to = positionAt(map, end)
   range.setStart(from.node, from.offset)
   range.setEnd(to.node, to.offset)
-  const shell = source.cloneNode(false)
+  const shell = source.cloneNode(false) as HTMLElement
   if (start > 0) shell.removeAttribute("id")
   shell.dataset.h2pFragment = start === 0 ? (end === map.total ? "only" : "first") : (end === map.total ? "last" : "middle")
   shell.append(range.cloneContents())
   return shell
 }
 
-const boundaryAtOrBefore = (boundaries, offset) => {
+const boundaryAtOrBefore = (boundaries: ReadonlyArray<number>, offset: number) => {
   let low = 0
   let high = boundaries.length - 1
   let best = 0
   while (low <= high) {
     const middle = Math.floor((low + high) / 2)
-    if (boundaries[middle] <= offset) {
+    if (boundaries[middle]! <= offset) {
       best = middle
       low = middle + 1
     } else high = middle - 1
@@ -50,9 +64,9 @@ const boundaryAtOrBefore = (boundaries, offset) => {
   return best
 }
 
-const preferredBreak = (map, startIndex, endIndex) => {
-  const start = map.boundaries[startIndex]
-  const end = map.boundaries[endIndex]
+const preferredBreak = (map: TextMap, startIndex: number, endIndex: number) => {
+  const start = map.boundaries[startIndex]!
+  const end = map.boundaries[endIndex]!
   const text = map.text
   const slice = text.slice(start, end)
   const match = [...slice.matchAll(/[\s,.;:!?，。；：！？、)）\]]+/g)].at(-1)
@@ -63,10 +77,15 @@ const preferredBreak = (map, startIndex, endIndex) => {
     : endIndex
 }
 
-const lineCount = (map, startIndex, endIndex, metrics) => {
+const lineCount = (
+  map: TextMap,
+  startIndex: number,
+  endIndex: number,
+  metrics: PaginationMetrics
+) => {
   const range = document.createRange()
-  const from = positionAt(map, map.boundaries[startIndex])
-  const to = positionAt(map, map.boundaries[endIndex])
+  const from = positionAt(map, map.boundaries[startIndex]!)
+  const to = positionAt(map, map.boundaries[endIndex]!)
   range.setStart(from.node, from.offset)
   range.setEnd(to.node, to.offset)
   const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
@@ -75,14 +94,14 @@ const lineCount = (map, startIndex, endIndex, metrics) => {
     if (lines.some((top) => Math.abs(top - rect.top) < 0.75)) return lines
     lines.push(rect.top)
     return lines
-  }, []).length
+  }, [] as number[]).length
 }
 
-const lineTopAt = (map, index, metrics) => {
+const lineTopAt = (map: TextMap, index: number, metrics: PaginationMetrics) => {
   if (index >= map.boundaries.length - 1) return undefined
   const range = document.createRange()
-  const from = positionAt(map, map.boundaries[index])
-  const to = positionAt(map, map.boundaries[index + 1])
+  const from = positionAt(map, map.boundaries[index]!)
+  const to = positionAt(map, map.boundaries[index + 1]!)
   range.setStart(from.node, from.offset)
   range.setEnd(to.node, to.offset)
   const rect = [...range.getClientRects()].find((candidate) => candidate.width > 0 && candidate.height > 0)
@@ -90,7 +109,13 @@ const lineTopAt = (map, index, metrics) => {
   return rect?.top
 }
 
-const linePolicyBreak = (source, map, startIndex, endIndex, writer) => {
+const linePolicyBreak = (
+  source: HTMLElement,
+  map: TextMap,
+  startIndex: number,
+  endIndex: number,
+  writer: PageWriter
+) => {
   for (const offset of writer.lineFootnoteOffsets(source)) {
     const callIndex = boundaryAtOrBefore(map.boundaries, offset)
     if (callIndex < endIndex || callIndex <= startIndex) continue
@@ -112,10 +137,16 @@ const linePolicyBreak = (source, map, startIndex, endIndex, writer) => {
   return endIndex
 }
 
-function* applyLineRules(map, startIndex, endIndex, writer, lineRules) {
+function* applyLineRules(
+  map: TextMap,
+  startIndex: number,
+  endIndex: number,
+  writer: PageWriter,
+  lineRules: LineRules
+): Generator<void, number, void> {
   if (endIndex === map.boundaries.length - 1) return endIndex
-  const orphans = Math.max(1, Number.parseInt(lineRules.orphans, 10) || 2)
-  const widows = Math.max(1, Number.parseInt(lineRules.widows, 10) || 2)
+  const orphans = Math.max(1, Number.parseInt(lineRules.orphans ?? "", 10) || 2)
+  const widows = Math.max(1, Number.parseInt(lineRules.widows ?? "", 10) || 2)
   const currentLines = lineCount(map, startIndex, endIndex, writer.metrics)
   yield
   if (currentLines < orphans && writer.items > 0) {
@@ -145,14 +176,21 @@ function* applyLineRules(map, startIndex, endIndex, writer, lineRules) {
   return bestLines >= orphans ? best : endIndex
 }
 
-function* bestEndForPage(source, map, startIndex, writer, path, lineRules) {
+function* bestEndForPage(
+  source: HTMLElement,
+  map: TextMap,
+  startIndex: number,
+  writer: PageWriter,
+  path: ReadonlyArray<HTMLElement>,
+  lineRules: LineRules
+): Generator<void, number, void> {
   let low = startIndex + 1
   let high = map.boundaries.length - 1
   let best = startIndex
 
   while (low <= high) {
     const middle = Math.floor((low + high) / 2)
-    const candidate = fragment(source, map, map.boundaries[startIndex], map.boundaries[middle])
+    const candidate = fragment(source, map, map.boundaries[startIndex]!, map.boundaries[middle]!)
     if (writer.canFit(source, candidate, path)) {
       best = middle
       low = middle + 1
@@ -167,12 +205,17 @@ function* bestEndForPage(source, map, startIndex, writer, path, lineRules) {
   return linePolicyBreak(source, map, startIndex, ruled, writer)
 }
 
-export const canSplitText = (element) => {
+export const canSplitText = (element: HTMLElement) => {
   if (!element.textContent?.trim()) return false
   return !element.querySelector("img, svg, canvas, video, table, pre")
 }
 
-export function* textPaginationSteps(source, writer, path = [], lineRules = {}) {
+export function* textPaginationSteps(
+  source: HTMLElement,
+  writer: PageWriter,
+  path: ReadonlyArray<HTMLElement> = [],
+  lineRules: LineRules = {}
+): Generator<void, boolean, void> {
   const map = textMap(source)
   if (map.total === 0) return false
   let startIndex = 0
@@ -185,7 +228,7 @@ export function* textPaginationSteps(source, writer, path = [], lineRules = {}) 
     }
     if (endIndex <= startIndex) endIndex = startIndex + 1
 
-    const piece = fragment(source, map, map.boundaries[startIndex], map.boundaries[endIndex])
+    const piece = fragment(source, map, map.boundaries[startIndex]!, map.boundaries[endIndex]!)
     if (!writer.tryPlace(source, piece, path)) {
       writer.forcePlace(source, piece, path, source.tagName.toLowerCase())
     }

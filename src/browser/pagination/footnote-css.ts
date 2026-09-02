@@ -1,12 +1,15 @@
+// TypeScript source; bundled for the browser runtime.
 const customProperties = Object.freeze({
   "float": "--h2p-footnote-float",
   "footnote-display": "--h2p-footnote-display",
   "footnote-policy": "--h2p-footnote-policy"
 })
+type FootnoteProperty = keyof typeof customProperties
+type SourceRange = Readonly<{ start: number; end: number }>
 
-const syntaxMask = (css) => {
+const syntaxMask = (css: string) => {
   const masked = css.split("")
-  let quote
+  let quote: string | undefined
   let comment = false
   for (let index = 0; index < css.length; index += 1) {
     const character = css[index]
@@ -35,7 +38,7 @@ const syntaxMask = (css) => {
   return masked.join("")
 }
 
-const matchingBrace = (masked, opening) => {
+const matchingBrace = (masked: string, opening: number) => {
   let depth = 1
   for (let index = opening + 1; index < masked.length; index += 1) {
     if (masked[index] === "{") depth += 1
@@ -45,28 +48,30 @@ const matchingBrace = (masked, opening) => {
   return -1
 }
 
-const withoutAreaFloat = (declarations) => {
+const withoutAreaFloat = (declarations: string) => {
   const masked = syntaxMask(declarations)
   const matches = [...masked.matchAll(/(^|;)\s*float\s*:\s*bottom\s*;?/gim)]
   let result = declarations
   for (const match of matches.reverse()) {
-    result = `${result.slice(0, match.index)}${match[1]}${result.slice(match.index + match[0].length)}`
+    const start = match.index ?? 0
+    result = `${result.slice(0, start)}${match[1] ?? ""}${result.slice(start + match[0].length)}`
   }
   return result.trim()
 }
 
-const extractAreaRules = (css) => {
+const extractAreaRules = (css: string) => {
   const masked = syntaxMask(css)
-  const ranges = []
-  const declarations = []
+  const ranges: SourceRange[] = []
+  const declarations: string[] = []
   const pattern = /@footnote\s*\{/gim
-  let match
+  let match: RegExpExecArray | null
   while ((match = pattern.exec(masked))) {
-    if (ranges.some(({ start, end }) => match.index > start && match.index < end)) continue
-    const opening = masked.indexOf("{", match.index)
+    const current = match
+    if (ranges.some(({ start, end }) => current.index > start && current.index < end)) continue
+    const opening = masked.indexOf("{", current.index)
     const closing = matchingBrace(masked, opening)
     if (closing < 0) continue
-    ranges.push({ start: match.index, end: closing + 1 })
+    ranges.push({ start: current.index, end: closing + 1 })
     declarations.push(withoutAreaFloat(css.slice(opening + 1, closing)))
     pattern.lastIndex = closing + 1
   }
@@ -78,7 +83,7 @@ const extractAreaRules = (css) => {
   return { css: translated, areaCss: declarations.filter(Boolean).join("\n") }
 }
 
-const appendCustomProperty = (css, property, values) => {
+const appendCustomProperty = (css: string, property: FootnoteProperty, values: string) => {
   const masked = syntaxMask(css)
   const pattern = new RegExp(
     `(^|[;{])(\\s*)${property}\\s*:\\s*(${values})(\\s*!important)?(?=\\s*[;}])`,
@@ -87,14 +92,14 @@ const appendCustomProperty = (css, property, values) => {
   const matches = [...masked.matchAll(pattern)]
   let translated = css
   for (const match of matches.reverse()) {
-    const end = match.index + match[0].length
-    const declaration = `; ${customProperties[property]}: ${match[3].toLowerCase()}${match[4] ?? ""}`
+    const end = (match.index ?? 0) + match[0].length
+    const declaration = `; ${customProperties[property]}: ${match[3]?.toLowerCase() ?? ""}${match[4] ?? ""}`
     translated = `${translated.slice(0, end)}${declaration}${translated.slice(end)}`
   }
   return { css: translated, count: matches.length }
 }
 
-export const translateFootnoteCss = (sourceCss) => {
+export const translateFootnoteCss = (sourceCss: string) => {
   const area = extractAreaRules(sourceCss)
   const floated = appendCustomProperty(area.css, "float", "footnote")
   const displayed = appendCustomProperty(floated.css, "footnote-display", "block|inline|compact")

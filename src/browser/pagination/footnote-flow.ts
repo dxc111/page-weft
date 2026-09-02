@@ -1,9 +1,32 @@
-const textMap = (root) => {
+// TypeScript source; bundled for the browser runtime.
+type TextEntry = Readonly<{ node: Text; start: number; end: number }>
+type TextMap = Readonly<{
+  nodes: ReadonlyArray<TextEntry>
+  total: number
+  boundaries: ReadonlyArray<number>
+}>
+
+export type FootnoteDisplay = "block" | "inline" | "compact"
+export type FootnotePolicy = "auto" | "line" | "block"
+export type FootnoteFlow = Readonly<{ body: HTMLElement; map: TextMap; atomic: boolean }>
+export type FootnoteRecord = Readonly<{
+  id: string
+  number: number
+  label: string
+  display: FootnoteDisplay
+  policy: FootnotePolicy
+  flow: FootnoteFlow
+}>
+export type FootnoteContinuation = { id: string; startIndex: number }
+type Fits = () => boolean
+
+const textMap = (root: HTMLElement): TextMap => {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-  const nodes = []
+  const nodes: TextEntry[] = []
   let total = 0
-  let node
+  let node: Node | null
   while ((node = walker.nextNode())) {
+    if (!(node instanceof Text)) continue
     const start = total
     total += node.data.length
     nodes.push({ node, start, end: total })
@@ -15,24 +38,26 @@ const textMap = (root) => {
   return { nodes, total, boundaries }
 }
 
-const positionAt = (map, offset) => {
+const positionAt = (map: TextMap, offset: number) => {
   const entry = map.nodes.find(({ end }) => offset <= end) ?? map.nodes.at(-1)
   if (!entry) return undefined
   return { node: entry.node, offset: Math.max(0, Math.min(entry.node.data.length, offset - entry.start)) }
 }
 
-export const createFootnoteFlow = (body) => {
+export const createFootnoteFlow = (body: HTMLElement): FootnoteFlow => {
   const map = textMap(body)
   const atomic = body.querySelector("img, svg, canvas, video, table, pre") !== null || map.total === 0
   return Object.freeze({ body, map, atomic })
 }
 
-const bodySlice = (record, startIndex, endIndex) => {
+const bodySlice = (record: FootnoteRecord, startIndex: number, endIndex: number): HTMLElement => {
   const { body, map } = record.flow
-  if (startIndex === 0 && endIndex === map.boundaries.length - 1) return body.cloneNode(true)
-  const from = positionAt(map, map.boundaries[startIndex])
-  const to = positionAt(map, map.boundaries[endIndex])
-  const shell = body.cloneNode(false)
+  if (startIndex === 0 && endIndex === map.boundaries.length - 1) {
+    return body.cloneNode(true) as HTMLElement
+  }
+  const from = positionAt(map, map.boundaries[startIndex]!)
+  const to = positionAt(map, map.boundaries[endIndex]!)
+  const shell = body.cloneNode(false) as HTMLElement
   if (startIndex > 0) shell.removeAttribute("id")
   if (!from || !to) return shell
   const range = document.createRange()
@@ -42,7 +67,7 @@ const bodySlice = (record, startIndex, endIndex) => {
   return shell
 }
 
-const itemFor = (record, startIndex, endIndex) => {
+const itemFor = (record: FootnoteRecord, startIndex: number, endIndex: number) => {
   const lastIndex = record.flow.map.boundaries.length - 1
   const item = document.createElement("div")
   item.className = "h2p-footnote"
@@ -63,7 +88,13 @@ const itemFor = (record, startIndex, endIndex) => {
   return item
 }
 
-const fitRecord = (record, startIndex, container, fits, allowSplit = true) => {
+const fitRecord = (
+  record: FootnoteRecord,
+  startIndex: number,
+  container: HTMLElement,
+  fits: Fits,
+  allowSplit = true
+) => {
   const lastIndex = record.flow.map.boundaries.length - 1
   let node = itemFor(record, startIndex, lastIndex)
   container.append(node)
@@ -90,13 +121,28 @@ const fitRecord = (record, startIndex, container, fits, allowSplit = true) => {
   return { node, endIndex: best }
 }
 
-const queueAfter = (ids, records, firstIndex, firstStart = 0) => ids.slice(firstIndex)
+const queueAfter = (
+  ids: ReadonlyArray<string>,
+  records: ReadonlyMap<string, FootnoteRecord>,
+  firstIndex: number,
+  firstStart = 0
+): FootnoteContinuation[] => ids.slice(firstIndex)
   .flatMap((id, index) => records.has(id) ? [{ id, startIndex: index === 0 ? firstStart : 0 }] : [])
 
-export const createFootnoteStage = ({ records, container, started, fits }) => {
-  const nodes = []
-  let desired = []
-  let continuations = []
+export const createFootnoteStage = ({
+  records,
+  container,
+  started,
+  fits
+}: Readonly<{
+  records: ReadonlyMap<string, FootnoteRecord>
+  container: HTMLElement
+  started: Set<string>
+  fits: Fits
+}>) => {
+  const nodes: HTMLElement[] = []
+  let desired: string[] = []
+  let continuations: FootnoteContinuation[] = []
   let allowed = true
   let active = true
 
@@ -105,12 +151,13 @@ export const createFootnoteStage = ({ records, container, started, fits }) => {
     continuations = []
     allowed = true
   }
-  const sync = (nextIds) => {
+  const sync = (nextIds: ReadonlyArray<string>) => {
     if (!active) return
     clear()
     desired = nextIds.filter((id) => !started.has(id) && records.has(id))
     for (let index = 0; index < desired.length; index += 1) {
-      const record = records.get(desired[index])
+      const record = records.get(desired[index]!)
+      if (!record) continue
       const strictPolicyFollows = desired.slice(index + 1)
         .some((id) => records.get(id)?.policy !== "auto")
       const result = fitRecord(record, 0, container, fits, !strictPolicyFollows)
@@ -140,11 +187,21 @@ export const createFootnoteStage = ({ records, container, started, fits }) => {
   }
 }
 
-export const placeFootnoteContinuations = ({ records, queue, container, fits }) => {
+export const placeFootnoteContinuations = ({
+  records,
+  queue,
+  container,
+  fits
+}: Readonly<{
+  records: ReadonlyMap<string, FootnoteRecord>
+  queue: ReadonlyArray<FootnoteContinuation>
+  container: HTMLElement
+  fits: Fits
+}>) => {
   const remaining = queue.map((entry) => ({ ...entry }))
-  const placed = []
+  const placed: string[] = []
   while (remaining.length > 0) {
-    const current = remaining[0]
+    const current = remaining[0]!
     const record = records.get(current.id)
     if (!record) {
       remaining.shift()

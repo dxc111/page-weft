@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-// @ts-expect-error Browser module is intentionally shipped as plain JavaScript.
-import { translateFootnoteCss } from "../public/pagination/footnotes.js"
+import { translateFootnoteCss } from "../src/browser/pagination/footnotes.js"
 
 describe("footnote CSS translation", () => {
   it("exposes exact declarations without changing their media scope", () => {

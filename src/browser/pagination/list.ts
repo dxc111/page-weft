@@ -1,18 +1,20 @@
-const directItems = (list) => [...list.children].filter((child) => child.tagName === "LI")
+// TypeScript source; bundled for the browser runtime.
+const directItems = (list: HTMLElement) =>
+  [...list.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child.tagName === "LI")
 
-const integerAttribute = (element, name) => {
+const integerAttribute = (element: Element, name: string) => {
   if (!element.hasAttribute(name)) return undefined
   const value = Number.parseInt(element.getAttribute(name) ?? "", 10)
   return Number.isFinite(value) ? value : undefined
 }
 
-const owningItem = (list, leaf) => {
-  let current = leaf
+const owningItem = (list: HTMLElement, leaf: HTMLElement) => {
+  let current: HTMLElement | null = leaf
   while (current && current.parentElement !== list) current = current.parentElement
   return current?.tagName === "LI" ? current : undefined
 }
 
-export const orderedListOrdinal = (list, item) => {
+export const orderedListOrdinal = (list: HTMLOListElement, item: HTMLElement) => {
   const items = directItems(list)
   const step = list.hasAttribute("reversed") ? -1 : 1
   let value = integerAttribute(list, "start")
@@ -26,10 +28,16 @@ export const orderedListOrdinal = (list, item) => {
   return undefined
 }
 
-export const decorateListContainer = (source, clone, leaf, continued) => {
+export const decorateListContainer = (
+  source: HTMLElement,
+  clone: HTMLElement,
+  leaf: HTMLElement,
+  continued: boolean
+) => {
   if (source.tagName === "OL") {
-    const item = owningItem(source, leaf)
-    const ordinal = item ? orderedListOrdinal(source, item) : undefined
+    const list = source as HTMLOListElement
+    const item = owningItem(list, leaf)
+    const ordinal = item ? orderedListOrdinal(list, item) : undefined
     if (ordinal !== undefined) clone.setAttribute("start", String(ordinal))
   }
 

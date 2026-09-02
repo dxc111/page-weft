@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { createExtensionHost } from "../public/pagination/extensions.js"
+import { createExtensionHost } from "../src/browser/pagination/extensions.js"
 
 describe("pagination extension host", () => {
   it("composes versioned input transforms in registration order", async () => {

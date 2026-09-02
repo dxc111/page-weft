@@ -1,7 +1,11 @@
-const epsilon = 0.75
+// TypeScript source; bundled for the browser runtime.
+import type { PaginationMetrics } from "./metrics.js"
 
-const visibleRects = (root, deep, metrics) => {
-  const marked = deep ? [...root.querySelectorAll("[data-h2p-visual]")] : []
+const epsilon = 0.75
+type GeometryMetrics = Pick<PaginationMetrics, "geometryReads" | "deepVisualScans">
+
+const visibleRects = (root: HTMLElement, deep: boolean, metrics: GeometryMetrics) => {
+  const marked = deep ? [...root.querySelectorAll<HTMLElement>("[data-h2p-visual]")] : []
   const elements = [root, ...marked]
   metrics.geometryReads += elements.length
   if (deep) metrics.deepVisualScans += 1
@@ -14,7 +18,11 @@ const visibleRects = (root, deep, metrics) => {
     .filter((rect) => rect.width > 0 || rect.height > 0)
 }
 
-export const visualBounds = (root, deep = true, metrics = { geometryReads: 0, deepVisualScans: 0 }) => {
+export const visualBounds = (
+  root: HTMLElement,
+  deep = true,
+  metrics: GeometryMetrics = { geometryReads: 0, deepVisualScans: 0 }
+) => {
   const rects = visibleRects(root, deep, metrics)
   if (rects.length === 0) return root.getBoundingClientRect()
   return {
@@ -27,7 +35,12 @@ export const visualBounds = (root, deep = true, metrics = { geometryReads: 0, de
   }
 }
 
-export const fitsPage = (content, candidate, deep, metrics) => {
+export const fitsPage = (
+  content: HTMLElement,
+  candidate: HTMLElement,
+  deep: boolean,
+  metrics: PaginationMetrics
+) => {
   metrics.fitChecks += 1
   metrics.geometryReads += 1
   const page = content.getBoundingClientRect()
@@ -40,12 +53,16 @@ export const fitsPage = (content, candidate, deep, metrics) => {
     && bounds.right <= page.right + epsilon
 }
 
-export const createsVisualTransform = (source) => {
+export const createsVisualTransform = (source: HTMLElement) => {
   const style = getComputedStyle(source)
   return style.transform !== "none"
 }
 
-export const wrapTransformed = (source, clone, metrics) => {
+export const wrapTransformed = (
+  source: HTMLElement,
+  clone: HTMLElement,
+  metrics: PaginationMetrics
+) => {
   if (!createsVisualTransform(source)) return { node: clone, finalize() {} }
 
   const sourceStyle = getComputedStyle(source)
@@ -67,7 +84,12 @@ export const wrapTransformed = (source, clone, metrics) => {
   }
 }
 
-export const scaleInto = (node, target, pageContent = target, metrics) => {
+export const scaleInto = (
+  node: HTMLElement,
+  target: HTMLElement,
+  pageContent: HTMLElement = target,
+  metrics: PaginationMetrics
+) => {
   const slot = document.createElement("div")
   const scaler = document.createElement("div")
   slot.className = "h2p-scale-slot"

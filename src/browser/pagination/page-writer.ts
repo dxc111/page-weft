@@ -1,9 +1,67 @@
+// TypeScript source; bundled for the browser runtime.
+import type { RenderRequest } from "../../contract.js"
+import type { FootnoteContinuation } from "./footnote-flow.js"
+import { type FootnoteRegistry } from "./footnotes.js"
 import { fitsPage, scaleInto, wrapTransformed } from "./geometry.js"
 import { decorateListContainer } from "./list.js"
+import type { PaginationMetrics } from "./metrics.js"
+
+export type PaginationDecision = Readonly<Record<string, unknown> & {
+  code: string
+  sourceRef: string
+  page: number | null
+  decision: string
+}>
+
+type PageWriterOptions = Readonly<{
+  output: HTMLElement
+  request: RenderRequest
+  warnings: string[]
+  decisions: PaginationDecision[]
+  metrics: PaginationMetrics
+  needsVisualScan: (source: HTMLElement) => boolean
+  refOf: (source: HTMLElement) => string
+  limits: Readonly<{ maxPages: number; maxOperations: number }>
+  footnotes: FootnoteRegistry
+}>
+
+type PathClone = { source: HTMLElement; clone: HTMLElement }
+type FootnoteStage = ReturnType<FootnoteRegistry["startStage"]>
 
 export class PageWriter {
-  constructor({ output, request, warnings, decisions, metrics, needsVisualScan, refOf, limits, footnotes }) {
-    Object.assign(this, { output, request, warnings, decisions, metrics, needsVisualScan, refOf, limits, footnotes })
+  readonly output: HTMLElement
+  readonly request: RenderRequest
+  readonly warnings: string[]
+  readonly decisions: PaginationDecision[]
+  readonly metrics: PaginationMetrics
+  readonly needsVisualScan: (source: HTMLElement) => boolean
+  readonly refOf: (source: HTMLElement) => string
+  readonly limits: PageWriterOptions["limits"]
+  readonly footnotes: FootnoteRegistry
+  readonly serializedPages: string[]
+  pages: HTMLElement[]
+  readonly committedSources: WeakSet<HTMLElement>
+  readonly placedFootnotes: Set<string>
+  pendingFootnotes: FootnoteContinuation[]
+  pathClones: WeakMap<HTMLElement, HTMLElement>
+  pendingBreak: string | undefined
+  items: number
+  page!: HTMLElement
+  pageContent!: HTMLElement
+  content!: HTMLElement
+  footnoteArea!: HTMLElement
+
+  constructor(options: PageWriterOptions) {
+    const { output, request, warnings, decisions, metrics, needsVisualScan, refOf, limits, footnotes } = options
+    this.output = output
+    this.request = request
+    this.warnings = warnings
+    this.decisions = decisions
+    this.metrics = metrics
+    this.needsVisualScan = needsVisualScan
+    this.refOf = refOf
+    this.limits = limits
+    this.footnotes = footnotes
     this.serializedPages = []
     this.pages = []
     this.committedSources = new WeakSet()
@@ -15,7 +73,7 @@ export class PageWriter {
     this.addPage()
   }
 
-  addPage({ blank = false } = {}) {
+  addPage({ blank = false }: Readonly<{ blank?: boolean }> = {}) {
     if (this.page) this.serializeCurrent(true)
     if (this.serializedPages.length >= this.limits.maxPages) {
       throw new Error(`分页超过安全上限 ${this.limits.maxPages} 页`)
@@ -73,11 +131,11 @@ export class PageWriter {
     this.addPage()
   }
 
-  requestBreak(value) {
+  requestBreak(value: string) {
     this.pendingBreak = value
   }
 
-  beginElement(breakBefore, source) {
+  beginElement(breakBefore: string | undefined, source: HTMLElement) {
     const value = breakBefore ?? this.pendingBreak
     this.pendingBreak = undefined
     if (!value) return
@@ -102,13 +160,13 @@ export class PageWriter {
     }
   }
 
-  target(path, leaf) {
+  target(path: ReadonlyArray<HTMLElement>, leaf: HTMLElement) {
     let parent = this.content
-    const created = []
+    const created: PathClone[] = []
     for (const source of path) {
       let clone = this.pathClones.get(source)
       if (!clone) {
-        clone = source.cloneNode(false)
+        clone = source.cloneNode(false) as HTMLElement
         if (this.serializedPages.length > 0) clone.removeAttribute("id")
         clone.dataset.h2pContainerFragment = ""
         clone.dataset.h2pSourceRef = this.refOf(source)
@@ -122,7 +180,7 @@ export class PageWriter {
     return { parent, created }
   }
 
-  discardEmptyPath(created) {
+  discardEmptyPath(created: PathClone[]) {
     for (const { source, clone } of created.reverse()) {
       if (clone.childNodes.length > 0) break
       clone.remove()
@@ -130,11 +188,11 @@ export class PageWriter {
     }
   }
 
-  commitPath(path) {
+  commitPath(path: ReadonlyArray<HTMLElement>) {
     path.forEach((source) => this.committedSources.add(source))
   }
 
-  startFootnoteStage(fragment) {
+  startFootnoteStage(fragment: HTMLElement) {
     return this.footnotes.startStage(
       this.footnoteArea,
       this.placedFootnotes,
@@ -143,7 +201,7 @@ export class PageWriter {
     )
   }
 
-  commitFootnotes(stage, source) {
+  commitFootnotes(stage: FootnoteStage, source: HTMLElement) {
     const result = stage.commit()
     this.pendingFootnotes.push(...result.continuations)
     for (const id of result.ids) {
@@ -164,25 +222,25 @@ export class PageWriter {
     return pageFits && areaFits
   }
 
-  hasBlockFootnote(source) {
+  hasBlockFootnote(source: HTMLElement) {
     return this.footnotes.hasBlockPolicy(source)
   }
 
-  hasLineFootnote(source) {
+  hasLineFootnote(source: HTMLElement) {
     return this.footnotes.hasLinePolicy(source)
   }
 
-  lineFootnoteOffsets(source) {
+  lineFootnoteOffsets(source: HTMLElement) {
     return this.footnotes.linePolicyOffsets(source)
   }
 
-  fitsCurrent(source, node) {
+  fitsCurrent(source: HTMLElement, node: HTMLElement) {
     const bodyFits = fitsPage(this.content, node, this.needsVisualScan(source), this.metrics)
     this.metrics.geometryReads += 1
     return bodyFits && this.pageContent.scrollHeight <= this.pageContent.clientHeight + 0.75
   }
 
-  tryPlace(source, clone, path = []) {
+  tryPlace(source: HTMLElement, clone: HTMLElement, path: ReadonlyArray<HTMLElement> = []) {
     clone.dataset.h2pSourceRef = this.refOf(source)
     const targetPath = this.target(path, source)
     const target = targetPath.parent
@@ -203,14 +261,14 @@ export class PageWriter {
     return false
   }
 
-  canFit(source, clone, path = []) {
+  canFit(source: HTMLElement, clone: HTMLElement, path: ReadonlyArray<HTMLElement> = []) {
     const trial = this.startTrial(source, clone, path)
     const fits = trial.fits()
     trial.dispose()
     return fits
   }
 
-  startTrial(source, clone, path = []) {
+  startTrial(source: HTMLElement, clone: HTMLElement, path: ReadonlyArray<HTMLElement> = []) {
     clone.dataset.h2pSourceRef = this.refOf(source)
     const targetPath = this.target(path, source)
     const target = targetPath.parent
@@ -243,7 +301,12 @@ export class PageWriter {
     }
   }
 
-  forcePlace(source, clone, path = [], label = source.tagName.toLowerCase()) {
+  forcePlace(
+    source: HTMLElement,
+    clone: HTMLElement,
+    path: ReadonlyArray<HTMLElement> = [],
+    label = source.tagName.toLowerCase()
+  ) {
     clone.dataset.h2pSourceRef = this.refOf(source)
     const target = this.target(path, source).parent
     if (this.request.oversizeMode === "scale") {
@@ -279,7 +342,7 @@ export class PageWriter {
     })
   }
 
-  recordDecision(decision) {
+  recordDecision(decision: PaginationDecision) {
     this.decisions.push(Object.freeze(decision))
   }
 
@@ -287,27 +350,23 @@ export class PageWriter {
     if (this.serializedPages.length > 0 && this.items === 0 && this.page.dataset.pageBlank !== "true") {
       this.page.remove()
       const template = document.createElement("template")
-      template.innerHTML = this.serializedPages.pop()
-      this.page = template.content.firstElementChild
+      template.innerHTML = this.serializedPages.pop()!
+      this.page = template.content.firstElementChild as HTMLElement
       this.page.classList.remove("h2p-page-complete")
       this.output.append(this.page)
-      this.pageContent = this.page.querySelector(".h2p-page-content")
-      this.content = this.page.querySelector(".h2p-page-body")
-      this.footnoteArea = this.page.querySelector(".h2p-footnotes")
+      this.pageContent = this.page.querySelector<HTMLElement>(".h2p-page-content")!
+      this.content = this.page.querySelector<HTMLElement>(".h2p-page-body")!
+      this.footnoteArea = this.page.querySelector<HTMLElement>(".h2p-footnotes")!
       this.items = 1
     }
   }
 
-  serializeCurrent(complete) {
+  serializeCurrent(complete: boolean) {
     if (complete) this.page.classList.add("h2p-page-complete")
     const html = this.page.outerHTML
     this.page.replaceChildren()
     this.page.remove()
     this.serializedPages.push(html)
-    this.page = undefined
-    this.pageContent = undefined
-    this.content = undefined
-    this.footnoteArea = undefined
   }
 
   async finalize() {
@@ -318,7 +377,9 @@ export class PageWriter {
     template.innerHTML = this.serializedPages.join("")
     this.output.replaceChildren(template.content)
     this.pages = [...this.output.children]
-    await Promise.allSettled([...this.output.querySelectorAll("img")].map((image) => image.decode()))
+      .filter((page): page is HTMLElement => page instanceof HTMLElement)
+    await Promise.allSettled([...this.output.querySelectorAll<HTMLImageElement>("img")]
+      .map((image) => image.decode()))
     this.metrics.materializeMs += performance.now() - startedAt
   }
 }

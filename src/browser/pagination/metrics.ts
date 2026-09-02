@@ -1,3 +1,4 @@
+// TypeScript source; bundled for the browser runtime.
 const clock = () => performance.now()
 
 export const createMetrics = () => ({
@@ -19,7 +20,14 @@ export const createMetrics = () => ({
   maxPageNodes: 0
 })
 
-export const measure = async (metrics, key, action) => {
+export type PaginationMetrics = ReturnType<typeof createMetrics>
+type TimedMetric = "prepareMs" | "layoutMs" | "materializeMs"
+
+export const measure = async <T>(
+  metrics: PaginationMetrics,
+  key: TimedMetric,
+  action: () => T | Promise<T>
+): Promise<T> => {
   const startedAt = clock()
   try {
     return await action()
@@ -28,7 +36,7 @@ export const measure = async (metrics, key, action) => {
   }
 }
 
-export const finishMetrics = (metrics, pages) => {
+export const finishMetrics = (metrics: PaginationMetrics, pages: ReadonlyArray<HTMLElement>) => {
   metrics.totalMs = clock() - metrics.startedAt
   metrics.maxPageNodes = pages.reduce(
     (maximum, page) => Math.max(maximum, page.querySelectorAll("*").length),

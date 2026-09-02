@@ -1,8 +1,18 @@
-import { PageWriter } from "./page-writer.js"
-import { createExtensionHost } from "./extensions.js"
+// TypeScript source; bundled for the browser runtime.
+import type { RenderRequest } from "../../contract.js"
+import { PageWriter, type PaginationDecision } from "./page-writer.js"
+import {
+  createExtensionHost,
+  type PaginationExtension
+} from "./extensions.js"
 import { canPaginateTable, tablePaginationSteps } from "./table.js"
 import { canSplitText, textPaginationSteps } from "./text.js"
-import { completeLayout, cooperativeScheduler, LayoutRun } from "./layout-run.js"
+import {
+  completeLayout,
+  cooperativeScheduler,
+  LayoutRun,
+  type LayoutScheduler
+} from "./layout-run.js"
 import { createMetrics, finishMetrics, measure } from "./metrics.js"
 import { resolvePageGeometry } from "./page-rules.js"
 import {
@@ -10,36 +20,90 @@ import {
   translateFootnoteCss
 } from "./footnotes.js"
 
-const forcedBreak = (value) => ["always", "page", "left", "right", "recto", "verso"].includes(value)
-const avoidBreak = (value) => ["avoid", "avoid-page"].includes(value)
+type ElementStyle = Readonly<{
+  display: string
+  transform: string
+  breakBefore: string
+  breakAfter: string
+  breakInside: string
+  orphans: string
+  widows: string
+}>
+
+type Snapshot = Readonly<{
+  styleOf: (element: HTMLElement) => ElementStyle
+  needsVisualScan: (element: HTMLElement) => boolean
+  refOf: (element: HTMLElement) => string
+}>
+
+type LayoutIterator = Generator<void, boolean, void>
+type PaginationTask = Readonly<{
+  source?: HTMLElement
+  path?: ReadonlyArray<HTMLElement>
+  iterator?: LayoutIterator
+  breakAfter?: string | undefined
+}>
+
+type PaginationLimits = Readonly<{ maxPages: number; maxOperations: number }>
+export type PaginationDependencies = Readonly<{
+  scheduler?: LayoutScheduler
+  limits?: Partial<PaginationLimits>
+  extensions?: ReadonlyArray<PaginationExtension>
+}>
+
+export type PaginationReport = Readonly<{
+  pageCount: number
+  warnings: ReadonlyArray<string>
+  diagnostics: Readonly<Record<string, unknown>>
+}>
+
+const forcedBreak = (value: string) => ["always", "page", "left", "right", "recto", "verso"].includes(value)
+const avoidBreak = (value: string) => ["avoid", "avoid-page"].includes(value)
 const atomicTags = new Set(["IMG", "SVG", "CANVAS", "VIDEO", "IFRAME", "PRE"])
 
-const hasBlockChildren = (element, styleOf) => [...element.children].some((child) => {
+const hasBlockChildren = (element: HTMLElement, styleOf: Snapshot["styleOf"]) =>
+  [...element.children].some((child) => {
+  if (!(child instanceof HTMLElement)) return false
   const display = styleOf(child).display
   return ["block", "table", "list-item", "flow-root"].includes(display)
 })
 
-const canSplitContainer = (element, style, styleOf) => {
+const canSplitContainer = (
+  element: HTMLElement,
+  style: ElementStyle,
+  styleOf: Snapshot["styleOf"]
+) => {
   if (avoidBreak(style.breakInside) || atomicTags.has(element.tagName)) return false
   if (["flex", "inline-flex", "grid", "inline-grid"].includes(style.display)) return false
   return hasBlockChildren(element, styleOf)
 }
 
-const fitsAnEmptyPage = (source, writer) => {
+const fitsAnEmptyPage = (source: HTMLElement, writer: PageWriter) => {
   writer.metrics.geometryReads += 2
   const sourceRect = source.getBoundingClientRect()
   const pageRect = writer.content.getBoundingClientRect()
   return sourceRect.width <= pageRect.width + 0.75 && sourceRect.height <= pageRect.height + 0.75
 }
 
-const childTasks = (source, path, breakAfter) => {
+const childTasks = (
+  source: HTMLElement,
+  path: ReadonlyArray<HTMLElement>,
+  breakAfter: boolean
+): PaginationTask[] => {
   const childPath = [...path, source]
-  const tasks = [...source.children].map((child) => ({ source: child, path: childPath }))
-  if (breakAfter) tasks.push({ breakAfter })
+  const tasks: PaginationTask[] = [...source.children]
+    .filter((child): child is HTMLElement => child instanceof HTMLElement)
+    .map((child) => ({ source: child, path: childPath }))
+  if (breakAfter) tasks.push({ breakAfter: "page" })
   return tasks
 }
 
-const placeElement = (source, writer, snapshot, path = []) => {
+const placeElement = (
+  source: HTMLElement,
+  writer: PageWriter,
+  snapshot: Snapshot,
+  path: ReadonlyArray<HTMLElement> = []
+): PaginationTask[] | void => {
   const style = snapshot.styleOf(source)
   if (style.display === "none") return
   writer.beginElement(forcedBreak(style.breakBefore) ? style.breakBefore : undefined, source)
@@ -49,7 +113,7 @@ const placeElement = (source, writer, snapshot, path = []) => {
     return childTasks(source, path, forcedBreak(style.breakAfter))
   }
 
-  const clone = source.cloneNode(true)
+  const clone = source.cloneNode(true) as HTMLElement
   if (writer.tryPlace(source, clone, path)) {
     if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
     return
@@ -57,15 +121,15 @@ const placeElement = (source, writer, snapshot, path = []) => {
 
   if (writer.hasBlockFootnote(source)) {
     if (writer.items > 0) writer.nextPage()
-    const block = source.cloneNode(true)
+    const block = source.cloneNode(true) as HTMLElement
     if (!writer.tryPlace(source, block, path)) {
-      writer.forcePlace(source, source.cloneNode(true), path, "footnote-policy block")
+      writer.forcePlace(source, source.cloneNode(true) as HTMLElement, path, "footnote-policy block")
     }
     if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
     return
   }
 
-  if (source.tagName === "TABLE" && canPaginateTable(source)) {
+  if (source instanceof HTMLTableElement && canPaginateTable(source)) {
     return [{
       source,
       iterator: tablePaginationSteps(source, writer, path),
@@ -75,7 +139,7 @@ const placeElement = (source, writer, snapshot, path = []) => {
 
   if (!writer.hasLineFootnote(source) && writer.items > 0 && fitsAnEmptyPage(source, writer)) {
     writer.nextPage()
-    const fresh = source.cloneNode(true)
+    const fresh = source.cloneNode(true) as HTMLElement
     if (writer.tryPlace(source, fresh, path)) {
       if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
       return
@@ -95,16 +159,16 @@ const placeElement = (source, writer, snapshot, path = []) => {
   }
 
   if (writer.items > 0) writer.nextPage()
-  writer.forcePlace(source, source.cloneNode(true), path)
+  writer.forcePlace(source, source.cloneNode(true) as HTMLElement, path)
   if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
 }
 
-const indexSnapshot = (source) => {
-  const styles = new WeakMap()
-  const visual = new WeakMap()
-  const refs = new WeakMap()
+const indexSnapshot = (source: HTMLElement): Snapshot => {
+  const styles = new WeakMap<HTMLElement, ElementStyle>()
+  const visual = new WeakMap<HTMLElement, boolean>()
+  const refs = new WeakMap<HTMLElement, string>()
   let nextRef = 1
-  const visit = (element) => {
+  const visit = (element: HTMLElement): boolean => {
     refs.set(element, `source-${nextRef++}`)
     const computed = getComputedStyle(element)
     const style = Object.freeze({
@@ -119,7 +183,9 @@ const indexSnapshot = (source) => {
     styles.set(element, style)
     let needsScan = style.transform !== "none"
     if (needsScan) element.dataset.h2pVisual = ""
-    for (const child of element.children) needsScan = visit(child) || needsScan
+    for (const child of element.children) {
+      if (child instanceof HTMLElement) needsScan = visit(child) || needsScan
+    }
     visual.set(element, needsScan)
     return needsScan
   }
@@ -131,7 +197,7 @@ const indexSnapshot = (source) => {
   }
 }
 
-const installStyles = (request, sourceCss, footnoteAreaCss) => {
+const installStyles = (request: RenderRequest, sourceCss: string, footnoteAreaCss: string) => {
   const sourceStyle = document.createElement("style")
   sourceStyle.dataset.h2pSourceStyle = ""
   sourceStyle.textContent = sourceCss
@@ -203,10 +269,19 @@ ${footnoteAreaCss ? `.h2p-footnotes { ${footnoteAreaCss} }` : ""}
   return geometry
 }
 
-const sourceFrom = (html) => {
+const sourceFrom = (html: string) => {
   const parsed = new DOMParser().parseFromString(html, "text/html")
   const embeddedCss = [...parsed.querySelectorAll("style")].map((style) => style.textContent ?? "").join("\n")
   parsed.querySelectorAll("script, iframe, object, embed, link").forEach((node) => node.remove())
+  parsed.querySelectorAll("*").forEach((element) => {
+    for (const attribute of [...element.attributes]) {
+      if (attribute.name.toLowerCase().startsWith("on")) element.removeAttribute(attribute.name)
+    }
+    for (const name of ["href", "src", "action", "formaction", "xlink:href"]) {
+      const value = element.getAttribute(name)
+      if (value && /^\s*javascript:/i.test(value)) element.removeAttribute(name)
+    }
+  })
   const source = document.createElement("main")
   source.className = "h2p-source"
   source.innerHTML = parsed.body.innerHTML
@@ -220,40 +295,41 @@ const sourceFrom = (html) => {
   return { source, embeddedCss }
 }
 
-export const paginate = async (request, dependencies = {}) => {
+export const paginate = async (
+  request: RenderRequest,
+  dependencies: PaginationDependencies = {}
+): Promise<PaginationReport> => {
   const scheduler = dependencies.scheduler ?? cooperativeScheduler({ maxMilliseconds: 12, maxOperations: 128 })
   const limits = { maxPages: 10_000, maxOperations: 1_000_000, ...dependencies.limits }
   const metrics = createMetrics()
-  document.head.replaceChildren(document.querySelector("meta[charset]") ?? document.createElement("meta"))
+  const metadata = [
+    document.querySelector("meta[charset]") ?? document.createElement("meta"),
+    document.querySelector("base")
+  ].filter((node): node is HTMLElement => node instanceof HTMLElement)
+  document.head.replaceChildren(...metadata)
   document.body.replaceChildren()
-  const warnings = []
-  const decisions = []
+  const warnings: string[] = []
+  const decisions: PaginationDecision[] = []
   const extensionHost = createExtensionHost(dependencies.extensions, (extension, error) => {
     warnings.push(`扩展 ${extension.id} 的观察钩子失败：${error instanceof Error ? error.message : String(error)}`)
   })
-  let source
-  let output
-  let snapshot
-  let pageGeometry
-  let footnotes
-  let sourceHeight = 0
-  await measure(metrics, "prepareMs", async () => {
+  const preparedState = await measure(metrics, "prepareMs", async () => {
     const input = await extensionHost.transformInput({ html: request.html, css: request.css })
     const prepared = sourceFrom(input.html)
     const sourceCss = `${prepared.embeddedCss}\n${input.css}`
     const translatedCss = translateFootnoteCss(sourceCss)
-    source = prepared.source
-    pageGeometry = installStyles(request, translatedCss.css, translatedCss.areaCss)
-    output = document.createElement("div")
+    const source = prepared.source
+    const pageGeometry = installStyles(request, translatedCss.css, translatedCss.areaCss)
+    const output = document.createElement("div")
     output.className = "h2p-output"
     document.body.append(output, source)
     await document.fonts.ready
-    const images = [...source.querySelectorAll("img")]
+    const images = [...source.querySelectorAll<HTMLImageElement>("img")]
     const imageResults = await Promise.allSettled(images.map((image) => image.decode()))
-    footnotes = prepareFootnotes(source, warnings, translatedCss.found)
-    snapshot = indexSnapshot(source)
+    const footnotes = prepareFootnotes(source, warnings, translatedCss.found)
+    const snapshot = indexSnapshot(source)
     imageResults.forEach((result, index) => {
-      const image = images[index]
+      const image = images[index]!
       if (result.status === "fulfilled" && image.naturalWidth > 0) return
       warnings.push(`图片资源加载失败：${image.getAttribute("src") || "未提供 src"}`)
       decisions.push(Object.freeze({
@@ -264,8 +340,10 @@ export const paginate = async (request, dependencies = {}) => {
       }))
     })
     metrics.geometryReads += 1
-    sourceHeight = source.getBoundingClientRect().height
+    const sourceHeight = source.getBoundingClientRect().height
+    return { source, output, snapshot, pageGeometry, footnotes, sourceHeight }
   })
+  const { source, output, snapshot, pageGeometry, footnotes, sourceHeight } = preparedState
   await extensionHost.observe({ type: "prepared", sourceHeight, pageGeometry })
 
   const writer = new PageWriter({
@@ -280,8 +358,10 @@ export const paginate = async (request, dependencies = {}) => {
     limits
   })
   await measure(metrics, "layoutMs", async () => {
-    const tasks = [...source.children].map((child) => ({ source: child, path: [] }))
-    const run = new LayoutRun(
+    const tasks: PaginationTask[] = [...source.children]
+      .filter((child): child is HTMLElement => child instanceof HTMLElement)
+      .map((child) => ({ source: child, path: [] }))
+    const run = new LayoutRun<PaginationTask>(
       tasks,
       (task) => {
         if (task.iterator) {
@@ -293,7 +373,8 @@ export const paginate = async (request, dependencies = {}) => {
           writer.requestBreak(task.breakAfter)
           return
         }
-        return placeElement(task.source, writer, snapshot, task.path)
+        if (!task.source) return
+        return placeElement(task.source, writer, snapshot, task.path ?? [])
       },
       metrics,
       limits
@@ -304,7 +385,7 @@ export const paginate = async (request, dependencies = {}) => {
   source.remove()
   await writer.finalize()
   const pageOverflows = writer.pages.flatMap((page, index) => {
-    const content = page.querySelector(".h2p-page-content")
+    const content = page.querySelector<HTMLElement>(".h2p-page-content")
     const overflow = Math.max(0, (content?.scrollHeight ?? 0) - (content?.clientHeight ?? 0))
     return overflow > 1 ? [{ page: index + 1, pixels: overflow }] : []
   })
@@ -312,19 +393,19 @@ export const paginate = async (request, dependencies = {}) => {
     .filter((page) => page.dataset.pageBlank === "true")
     .map((page) => Number(page.dataset.pageNumber))
   const listContinuations = writer.pages.flatMap((page) =>
-    [...page.querySelectorAll("li[data-h2p-list-continuation]")].map((item) => ({
+    [...page.querySelectorAll<HTMLElement>("li[data-h2p-list-continuation]")].map((item) => ({
       page: Number(page.dataset.pageNumber),
       sourceRef: item.dataset.h2pSourceRef ?? "source-unknown"
     }))
   )
   const orderedListStarts = writer.pages.flatMap((page) =>
-    [...page.querySelectorAll("ol[data-h2p-container-fragment][start]")].map((list) => ({
+    [...page.querySelectorAll<HTMLOListElement>("ol[data-h2p-container-fragment][start]")].map((list) => ({
       page: Number(page.dataset.pageNumber),
       start: Number(list.getAttribute("start"))
     }))
   )
   const footnotePages = writer.pages.flatMap((page) =>
-    [...page.querySelectorAll(".h2p-footnote")].map((item) => ({
+    [...page.querySelectorAll<HTMLElement>(".h2p-footnote")].map((item) => ({
       page: Number(page.dataset.pageNumber),
       id: item.dataset.h2pFootnoteId,
       number: Number(item.dataset.h2pFootnoteNumber),
@@ -333,19 +414,19 @@ export const paginate = async (request, dependencies = {}) => {
     }))
   )
   const footnoteCalls = writer.pages.flatMap((page) =>
-    [...page.querySelectorAll("[data-h2p-footnote-ref]")].map((call) => ({
+    [...page.querySelectorAll<HTMLElement>("[data-h2p-footnote-ref]")].map((call) => ({
       page: Number(page.dataset.pageNumber),
       id: call.dataset.h2pFootnoteRef,
       policy: call.dataset.h2pFootnotePolicy
     }))
   )
   const firstFootnoteArea = writer.pages
-    .map((page) => page.querySelector(".h2p-footnotes:not(:empty)"))
-    .find(Boolean)
+    .map((page) => page.querySelector<HTMLElement>(".h2p-footnotes:not(:empty)"))
+    .find((area): area is HTMLElement => area !== null)
   const footnoteAreaStyle = firstFootnoteArea ? getComputedStyle(firstFootnoteArea) : undefined
   const warningCount = warnings.length
   const decisionCount = decisions.length
-  const report = {
+  const report: PaginationReport = {
     pageCount: writer.pages.length,
     warnings: warningCount > 100
       ? [...warnings.slice(0, 99), `另有 ${warningCount - 99} 条警告未展开`]
@@ -353,7 +434,7 @@ export const paginate = async (request, dependencies = {}) => {
     diagnostics: {
       sourceHeight,
       pageGeometry,
-      pageHeight: writer.pages[0]?.querySelector(".h2p-page-content")?.clientHeight ?? 0,
+      pageHeight: writer.pages[0]?.querySelector<HTMLElement>(".h2p-page-content")?.clientHeight ?? 0,
       firstPageSide: "right",
       blankPageCount: blankPages.length,
       blankPages: blankPages.slice(0, 100),
@@ -370,7 +451,8 @@ export const paginate = async (request, dependencies = {}) => {
       footnotes: {
         defined: footnotes.size,
         placed: writer.placedFootnotes.size,
-        continuationCount: footnotePages.filter(({ fragment }) => ["middle", "last"].includes(fragment)).length,
+        continuationCount: footnotePages
+          .filter(({ fragment }) => fragment !== undefined && ["middle", "last"].includes(fragment)).length,
         areaStyle: footnoteAreaStyle ? {
           maxHeight: footnoteAreaStyle.maxHeight,
           borderTopWidth: footnoteAreaStyle.borderTopWidth,
