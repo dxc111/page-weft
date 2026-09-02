@@ -1,28 +1,38 @@
-const $ = (selector) => document.querySelector(selector)
+// Static browser studio entry; bundled to dist/public/app.js.
+import type { RenderRequest } from "../contract.js"
+import { exampleRequest, paginationCapabilities } from "../studio-data.js"
+import { PaginatedView } from "./paginated-view.js"
 
-const elements = {
-  html: $("#html"),
-  css: $("#css"),
-  format: $("#format"),
-  margin: $("#margin"),
-  oversize: $("#oversize"),
-  landscape: $("#landscape"),
-  background: $("#background"),
-  engines: $("#engine-options"),
-  note: $("#engine-note"),
-  render: $("#render"),
-  reset: $("#reset"),
-  status: $("#status"),
-  stage: $("#preview-stage"),
-  frame: $("#pdf-frame"),
-  download: $("#download"),
-  htmlCount: $("#html-count"),
-  cssCount: $("#css-count")
+type Capability = Readonly<{ label: string; description: string }>
+type RenderReport = Readonly<{ pageCount?: number; warnings?: ReadonlyArray<string> }>
+
+const required = <ElementType extends Element>(selector: string) => {
+  const element = document.querySelector<ElementType>(selector)
+  if (!element) throw new Error(`页面缺少必需元素：${selector}`)
+  return element
 }
 
-let example
-let capabilities = []
-let pdfUrl
+const elements = {
+  html: required<HTMLTextAreaElement>("#html"),
+  css: required<HTMLTextAreaElement>("#css"),
+  format: required<HTMLSelectElement>("#format"),
+  margin: required<HTMLInputElement>("#margin"),
+  oversize: required<HTMLSelectElement>("#oversize"),
+  landscape: required<HTMLInputElement>("#landscape"),
+  background: required<HTMLInputElement>("#background"),
+  engines: required<HTMLElement>("#engine-options"),
+  note: required<HTMLElement>("#engine-note"),
+  render: required<HTMLButtonElement>("#render"),
+  reset: required<HTMLButtonElement>("#reset"),
+  status: required<HTMLElement>("#status"),
+  stage: required<HTMLElement>("#preview-stage"),
+  htmlCount: required<HTMLElement>("#html-count"),
+  cssCount: required<HTMLElement>("#css-count")
+}
+
+const example: RenderRequest = exampleRequest
+const capabilities: ReadonlyArray<Capability> = paginationCapabilities
+const preview = new PaginatedView(elements.stage, { title: "HTML 分页预览" })
 
 const updateCounts = () => {
   elements.htmlCount.textContent = `${elements.html.value.length.toLocaleString()} 字符`
@@ -51,7 +61,7 @@ const applyExample = () => {
   elements.html.value = example.html
   elements.css.value = example.css
   elements.format.value = example.format
-  elements.margin.value = example.marginMm
+  elements.margin.value = String(example.marginMm)
   elements.landscape.checked = example.landscape
   elements.background.checked = example.printBackground
   elements.oversize.value = example.oversizeMode
@@ -63,24 +73,16 @@ const applyExample = () => {
 const requestBody = () => ({
   html: elements.html.value,
   css: elements.css.value,
-  format: elements.format.value,
+  format: elements.format.value as RenderRequest["format"],
   landscape: elements.landscape.checked,
   printBackground: elements.background.checked,
   marginMm: Number(elements.margin.value),
-  oversizeMode: elements.oversize.value
-})
+  oversizeMode: elements.oversize.value as RenderRequest["oversizeMode"]
+}) satisfies RenderRequest
 
-const showPdf = (blob, report, elapsed) => {
-  if (pdfUrl) URL.revokeObjectURL(pdfUrl)
-  pdfUrl = URL.createObjectURL(blob)
-  elements.frame.src = pdfUrl
+const showReport = (report: RenderReport, elapsed: number) => {
   elements.stage.classList.remove("empty")
-  elements.download.href = pdfUrl
-  elements.download.download = "document.pdf"
-  elements.download.classList.remove("disabled")
-  elements.download.setAttribute("aria-disabled", "false")
-  const size = (blob.size / 1024).toFixed(1)
-  elements.status.textContent = `完成 · ${report.pageCount ?? "?"} 页 · ${size} KiB · ${(elapsed / 1000).toFixed(1)} s`
+  elements.status.textContent = `完成 · ${report.pageCount ?? "?"} 页 · ${(elapsed / 1000).toFixed(1)} s`
   if (report.warnings?.length) {
     elements.note.replaceChildren()
     const title = document.createElement("b")
@@ -93,21 +95,19 @@ const render = async () => {
   const started = performance.now()
   elements.render.disabled = true
   elements.status.className = ""
-  elements.status.textContent = "正在分页并生成 PDF…"
+  elements.status.textContent = "正在浏览器中分页…"
 
   try {
-    const response = await fetch("/api/render", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(requestBody())
+    const request = requestBody()
+    const result = await preview.render({
+      source: request.html,
+      css: request.css,
+      format: request.format,
+      landscape: request.landscape,
+      marginMm: request.marginMm,
+      oversizeMode: request.oversizeMode
     })
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({ error: response.statusText }))
-      throw new Error(payload.error ?? "生成失败")
-    }
-    const encodedReport = response.headers.get("x-html2pdf-report")
-    const report = encodedReport ? JSON.parse(decodeURIComponent(encodedReport)) : {}
-    showPdf(await response.blob(), report, performance.now() - started)
+    showReport(result.report, performance.now() - started)
   } catch (error) {
     elements.status.className = "error"
     elements.status.textContent = error instanceof Error ? error.message : String(error)
@@ -116,21 +116,9 @@ const render = async () => {
   }
 }
 
-const start = async () => {
-  try {
-    const [exampleResponse, capabilitiesResponse] = await Promise.all([
-      fetch("/api/example"),
-      fetch("/api/capabilities")
-    ])
-    if (!exampleResponse.ok || !capabilitiesResponse.ok) throw new Error("服务初始化失败")
-    example = await exampleResponse.json()
-    capabilities = await capabilitiesResponse.json()
-    renderEngineOptions()
-    applyExample()
-  } catch (error) {
-    elements.status.className = "error"
-    elements.status.textContent = error instanceof Error ? error.message : String(error)
-  }
+const start = () => {
+  renderEngineOptions()
+  applyExample()
 }
 
 elements.html.addEventListener("input", updateCounts)
@@ -143,6 +131,6 @@ document.addEventListener("keydown", (event) => {
     render()
   }
 })
-window.addEventListener("beforeunload", () => pdfUrl && URL.revokeObjectURL(pdfUrl))
+window.addEventListener("beforeunload", () => preview.destroy())
 
 start()
