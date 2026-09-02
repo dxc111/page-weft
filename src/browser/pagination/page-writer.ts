@@ -21,7 +21,8 @@ type PageWriterOptions = Readonly<{
   metrics: PaginationMetrics
   needsVisualScan: (source: HTMLElement) => boolean
   refOf: (source: HTMLElement) => string
-  limits: Readonly<{ maxPages: number; maxOperations: number }>
+  decorationOf: (source: HTMLElement) => string
+  limits: Readonly<{ maxPages: number; maxOperations: number; maxLayoutMs: number }>
   footnotes: FootnoteRegistry
 }>
 
@@ -36,6 +37,7 @@ export class PageWriter {
   readonly metrics: PaginationMetrics
   readonly needsVisualScan: (source: HTMLElement) => boolean
   readonly refOf: (source: HTMLElement) => string
+  readonly decorationOf: (source: HTMLElement) => string
   readonly limits: PageWriterOptions["limits"]
   readonly footnotes: FootnoteRegistry
   readonly serializedPages: string[]
@@ -52,7 +54,7 @@ export class PageWriter {
   footnoteArea!: HTMLElement
 
   constructor(options: PageWriterOptions) {
-    const { output, request, warnings, decisions, metrics, needsVisualScan, refOf, limits, footnotes } = options
+    const { output, request, warnings, decisions, metrics, needsVisualScan, refOf, decorationOf, limits, footnotes } = options
     this.output = output
     this.request = request
     this.warnings = warnings
@@ -60,6 +62,7 @@ export class PageWriter {
     this.metrics = metrics
     this.needsVisualScan = needsVisualScan
     this.refOf = refOf
+    this.decorationOf = decorationOf
     this.limits = limits
     this.footnotes = footnotes
     this.serializedPages = []
@@ -168,7 +171,8 @@ export class PageWriter {
       if (!clone) {
         clone = source.cloneNode(false) as HTMLElement
         if (this.serializedPages.length > 0) clone.removeAttribute("id")
-        clone.dataset.h2pContainerFragment = ""
+        clone.dataset.h2pContainerFragment = this.committedSources.has(source) ? "continuation" : "start"
+        clone.dataset.h2pDecoration = this.decorationOf(source)
         clone.dataset.h2pSourceRef = this.refOf(source)
         decorateListContainer(source, clone, leaf, this.committedSources.has(source))
         parent.append(clone)
@@ -378,6 +382,20 @@ export class PageWriter {
     this.output.replaceChildren(template.content)
     this.pages = [...this.output.children]
       .filter((page): page is HTMLElement => page instanceof HTMLElement)
+    const containers = new Map<string, HTMLElement[]>()
+    for (const fragment of this.output.querySelectorAll<HTMLElement>("[data-h2p-container-fragment]")) {
+      const ref = fragment.dataset.h2pSourceRef ?? "source-unknown"
+      const group = containers.get(ref) ?? []
+      group.push(fragment)
+      containers.set(ref, group)
+    }
+    for (const group of containers.values()) {
+      group.forEach((fragment, index) => {
+        fragment.dataset.h2pContainerFragment = group.length === 1
+          ? "only"
+          : index === 0 ? "first" : index === group.length - 1 ? "last" : "middle"
+      })
+    }
     await Promise.allSettled([...this.output.querySelectorAll<HTMLImageElement>("img")]
       .map((image) => image.decode()))
     this.metrics.materializeMs += performance.now() - startedAt

@@ -23,6 +23,7 @@ import {
 type ElementStyle = Readonly<{
   display: string
   transform: string
+  boxDecorationBreak: string
   breakBefore: string
   breakAfter: string
   breakInside: string
@@ -44,7 +45,7 @@ type PaginationTask = Readonly<{
   breakAfter?: string | undefined
 }>
 
-type PaginationLimits = Readonly<{ maxPages: number; maxOperations: number }>
+type PaginationLimits = Readonly<{ maxPages: number; maxOperations: number; maxLayoutMs: number }>
 export type PaginationDependencies = Readonly<{
   scheduler?: LayoutScheduler
   limits?: Partial<PaginationLimits>
@@ -174,6 +175,7 @@ const indexSnapshot = (source: HTMLElement): Snapshot => {
     const style = Object.freeze({
       display: computed.display,
       transform: computed.transform,
+      boxDecorationBreak: computed.boxDecorationBreak,
       breakBefore: computed.breakBefore,
       breakAfter: computed.breakAfter,
       breakInside: computed.breakInside,
@@ -256,6 +258,22 @@ html, body { margin: 0 !important; padding: 0 !important; background: white !imp
 .h2p-transform-slot, .h2p-scale-slot { width: 100% !important; position: relative !important; }
 .h2p-transform-slot > *, .h2p-scaler { transform-origin: top left !important; }
 .h2p-scaler { position: absolute !important; inset: 0 auto auto 0 !important; width: 100% !important; }
+[data-h2p-anonymous-text] { display: inline !important; }
+[data-h2p-container-fragment] {
+  height: auto !important; min-height: 0 !important; max-height: none !important;
+  overflow: visible !important;
+}
+[data-h2p-container-fragment="continuation"][data-h2p-decoration="slice"],
+[data-h2p-container-fragment="middle"][data-h2p-decoration="slice"],
+[data-h2p-container-fragment="last"][data-h2p-decoration="slice"] {
+  margin-top: 0 !important; padding-top: 0 !important; border-top-width: 0 !important;
+  border-top-left-radius: 0 !important; border-top-right-radius: 0 !important;
+}
+[data-h2p-container-fragment="first"][data-h2p-decoration="slice"],
+[data-h2p-container-fragment="middle"][data-h2p-decoration="slice"] {
+  margin-bottom: 0 !important; padding-bottom: 0 !important; border-bottom-width: 0 !important;
+  border-bottom-left-radius: 0 !important; border-bottom-right-radius: 0 !important;
+}
 [data-h2p-fragment="middle"], [data-h2p-fragment="last"] { margin-top: 0 !important; }
 [data-h2p-fragment="first"], [data-h2p-fragment="middle"] { margin-bottom: 0 !important; }
 li[data-h2p-fragment="middle"], li[data-h2p-fragment="last"] { list-style: none !important; }
@@ -295,12 +313,25 @@ const sourceFrom = (html: string) => {
   return { source, embeddedCss }
 }
 
+const preserveAnonymousText = (root: HTMLElement) => {
+  for (const element of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
+    if (!hasBlockChildren(element, (child) => getComputedStyle(child))) continue
+    for (const node of [...element.childNodes]) {
+      if (!(node instanceof Text) || node.data.length === 0) continue
+      const wrapper = document.createElement("span")
+      wrapper.dataset.h2pAnonymousText = ""
+      node.replaceWith(wrapper)
+      wrapper.append(node)
+    }
+  }
+}
+
 export const paginate = async (
   request: RenderRequest,
   dependencies: PaginationDependencies = {}
 ): Promise<PaginationReport> => {
   const scheduler = dependencies.scheduler ?? cooperativeScheduler({ maxMilliseconds: 12, maxOperations: 128 })
-  const limits = { maxPages: 10_000, maxOperations: 1_000_000, ...dependencies.limits }
+  const limits = { maxPages: 10_000, maxOperations: 1_000_000, maxLayoutMs: 30_000, ...dependencies.limits }
   const metrics = createMetrics()
   const metadata = [
     document.querySelector("meta[charset]") ?? document.createElement("meta"),
@@ -323,6 +354,7 @@ export const paginate = async (
     const output = document.createElement("div")
     output.className = "h2p-output"
     document.body.append(output, source)
+    preserveAnonymousText(source)
     await document.fonts.ready
     const images = [...source.querySelectorAll<HTMLImageElement>("img")]
     const imageResults = await Promise.allSettled(images.map((image) => image.decode()))
@@ -354,6 +386,7 @@ export const paginate = async (
     metrics,
     needsVisualScan: snapshot.needsVisualScan,
     refOf: snapshot.refOf,
+    decorationOf: (element) => snapshot.styleOf(element).boxDecorationBreak,
     footnotes,
     limits
   })

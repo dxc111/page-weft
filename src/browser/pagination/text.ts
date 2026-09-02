@@ -37,16 +37,43 @@ const positionAt = (map: TextMap, offset: number) => {
 
 const mapRootFallback = (map: TextMap) => map.nodes[0]?.node ?? document.createTextNode("")
 
+const cloneSlice = (
+  source: Node,
+  start: number,
+  end: number,
+  cursor: { offset: number }
+): Node | null => {
+  if (source instanceof Text) {
+    const nodeStart = cursor.offset
+    const nodeEnd = nodeStart + source.data.length
+    cursor.offset = nodeEnd
+    const from = Math.max(start, nodeStart) - nodeStart
+    const to = Math.min(end, nodeEnd) - nodeStart
+    return from < to ? document.createTextNode(source.data.slice(from, to)) : null
+  }
+  if (!(source instanceof Element)) return null
+
+  const elementStart = cursor.offset
+  const clone = source.cloneNode(false) as Element
+  for (const child of source.childNodes) {
+    const piece = cloneSlice(child, start, end, cursor)
+    if (piece) clone.append(piece)
+  }
+  if (start > elementStart) clone.removeAttribute("id")
+  if (clone.childNodes.length > 0) return clone
+  const isLeafInsideSlice = source.childNodes.length === 0 && elementStart >= start && elementStart < end
+  return isLeafInsideSlice ? clone : null
+}
+
 const fragment = (source: HTMLElement, map: TextMap, start: number, end: number) => {
-  const range = document.createRange()
-  const from = positionAt(map, start)
-  const to = positionAt(map, end)
-  range.setStart(from.node, from.offset)
-  range.setEnd(to.node, to.offset)
   const shell = source.cloneNode(false) as HTMLElement
   if (start > 0) shell.removeAttribute("id")
   shell.dataset.h2pFragment = start === 0 ? (end === map.total ? "only" : "first") : (end === map.total ? "last" : "middle")
-  shell.append(range.cloneContents())
+  const cursor = { offset: 0 }
+  for (const child of source.childNodes) {
+    const piece = cloneSlice(child, start, end, cursor)
+    if (piece) shell.append(piece)
+  }
   return shell
 }
 
