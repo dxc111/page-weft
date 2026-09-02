@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { render } from "./render.mjs"
 
-const baseUrl = process.env.HTML2PDF_URL ?? "http://127.0.0.1:4173"
 const sentence = "这是一段用于验证脚注跨页切分、链接保留和页面底部联合布局的连续中文文本。"
 const repeat = (count) => Array.from({ length: count }, () => sentence).join("")
 
@@ -38,17 +38,7 @@ const request = {
   oversizeMode: "overflow"
 }
 
-const response = await fetch(`${baseUrl}/api/render`, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(request)
-})
-if (!response.ok) throw new Error(await response.text())
-
-const encodedReport = response.headers.get("x-html2pdf-report")
-assert.ok(encodedReport, "missing pagination report")
-const report = JSON.parse(decodeURIComponent(encodedReport))
-const bytes = new Uint8Array(await response.arrayBuffer())
+const { report, bytes } = await render(request)
 assert.equal(new TextDecoder().decode(bytes.slice(0, 4)), "%PDF")
 assert.equal(report.diagnostics.pageOverflow.count, 0, "fixture must not overflow a page")
 assert.equal(report.diagnostics.footnotes.defined, 5)

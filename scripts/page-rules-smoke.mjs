@@ -1,23 +1,16 @@
 import assert from "node:assert/strict"
+import { render } from "./render.mjs"
 
-const response = await fetch("http://127.0.0.1:4173/api/render", {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({
+const { bytes, report } = await render({
     html: "<main><h1>Custom page</h1><p>CSS @page controls both layout and PDF media.</p></main>",
     css: "@supports (display: grid) { @page { size: A5 landscape; margin: 10mm 12mm 14mm 16mm; } } body { font: 16px sans-serif; }",
     format: "A4",
     landscape: false,
     printBackground: true,
     marginMm: 20,
-    oversizeMode: "scale"
-  })
+  oversizeMode: "scale"
 })
 
-if (!response.ok) throw new Error(await response.text())
-const bytes = new Uint8Array(await response.arrayBuffer())
-const encoded = response.headers.get("x-html2pdf-report")
-const report = encoded ? JSON.parse(decodeURIComponent(encoded)) : {}
 const { pageGeometry } = report.diagnostics
 
 assert.ok(Math.abs(pageGeometry.width - 210) < 0.1)

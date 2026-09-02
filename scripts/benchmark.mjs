@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
+import { render as renderPdf } from "./render.mjs"
 
-const endpoint = process.env.HTML2PDF_ENDPOINT ?? "http://127.0.0.1:4173/api/render"
 const runs = Math.max(1, Number.parseInt(process.env.BENCHMARK_RUNS ?? "10", 10) || 10)
 const pageCounts = (process.env.BENCHMARK_PAGES ?? "10,100,500")
   .split(",")
@@ -47,16 +47,8 @@ const percentile = (values, fraction) => {
 
 const render = async (pages) => {
   const startedAt = performance.now()
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(requestFor(pages))
-  })
+  const { report } = await renderPdf(requestFor(pages))
   const wallMs = performance.now() - startedAt
-  if (!response.ok) throw new Error(await response.text())
-  await response.arrayBuffer()
-  const encoded = response.headers.get("x-html2pdf-report")
-  const report = encoded ? JSON.parse(decodeURIComponent(encoded)) : {}
   assert.equal(report.pageCount, pages)
   return { wallMs, report }
 }

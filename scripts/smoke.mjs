@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { render } from "./render.mjs"
 
-const baseUrl = process.env.HTML2PDF_URL ?? "http://127.0.0.1:4173"
 const rows = Array.from({ length: 64 }, (_, index) => {
   const number = index + 1
   return `<tr><td>${number}</td><td>跨页表格第 ${number} 行，用于验证列宽与边框。</td><td>${number % 3 === 0 ? "复核" : "通过"}</td></tr>`
@@ -41,17 +41,7 @@ const request = {
   oversizeMode: "scale"
 }
 
-const response = await fetch(`${baseUrl}/api/render`, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify(request)
-})
-if (!response.ok) throw new Error(await response.text())
-
-const encodedReport = response.headers.get("x-html2pdf-report")
-assert.ok(encodedReport, "missing pagination report")
-const report = JSON.parse(decodeURIComponent(encodedReport))
-const bytes = new Uint8Array(await response.arrayBuffer())
+const { report, bytes } = await render(request)
 console.log("pagination report", report)
 assert.equal(new TextDecoder().decode(bytes.slice(0, 4)), "%PDF")
 assert.ok(report.pageCount >= 6, `expected at least 6 pages, got ${report.pageCount}`)

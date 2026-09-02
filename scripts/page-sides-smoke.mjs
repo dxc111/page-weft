@@ -1,10 +1,7 @@
 import assert from "node:assert/strict"
+import { render } from "./render.mjs"
 
-const baseUrl = process.env.HTML2PDF_URL ?? "http://127.0.0.1:4173"
-const response = await fetch(`${baseUrl}/api/render`, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({
+const { report } = await render({
     html: `<section class="after-right">A</section>
       <section>B</section>
       <section class="left">C</section>
@@ -22,14 +19,9 @@ const response = await fetch(`${baseUrl}/api/render`, {
     landscape: false,
     printBackground: true,
     marginMm: 12,
-    oversizeMode: "scale"
-  })
+  oversizeMode: "scale"
 })
 
-if (!response.ok) throw new Error(await response.text())
-const encoded = response.headers.get("x-html2pdf-report")
-assert.ok(encoded, "missing pagination report")
-const report = JSON.parse(decodeURIComponent(encoded))
 assert.equal(report.pageCount, 6)
 assert.equal(report.diagnostics.firstPageSide, "right")
 assert.deepEqual(report.diagnostics.blankPages, [2])
