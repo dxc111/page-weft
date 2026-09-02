@@ -42,6 +42,7 @@
     "smoke": "node scripts/smoke.mjs",
     "smoke:page-rules": "node scripts/page-rules-smoke.mjs",
     "smoke:margin-boxes": "node scripts/margin-boxes-smoke.mjs",
+    "smoke:full-bleed": "node scripts/full-bleed-smoke.mjs",
     "smoke:list-footnotes": "node scripts/list-footnote-smoke.mjs",
     "smoke:mixed-content": "node scripts/mixed-content-smoke.mjs",
     "smoke:footnote-continuation": "node scripts/footnote-continuation-smoke.mjs",
