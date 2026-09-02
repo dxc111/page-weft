@@ -5,7 +5,7 @@
 ## 1. 判定口径
 
 - 上游状态：✅ 官方文档/支持表明确支持；◐ 只支持子集、依赖浏览器，或“旧支持表与当前源码”冲突；❌ 官方明确写明不支持；? 官方材料未作承诺，不能推断为支持。
-- 当前状态：**已** = 有实现且有针对性验收；**部** = 有代码但语义/测试不完整；**无** = 未找到实现。当前分页源码为 [paginator](../public/pagination/paginator.js)、[text](../public/pagination/text.js)、[table](../public/pagination/table.js)、[list](../public/pagination/list.js)、[footnotes](../public/pagination/footnotes.js)、[geometry](../public/pagination/geometry.js)、[PageWriter](../public/pagination/page-writer.js)，端到端样稿为 [基础 smoke](../scripts/smoke.mjs)与[列表/脚注 smoke](../scripts/list-footnote-smoke.mjs)。
+- 当前状态：**已** = 有实现且有针对性验收；**部** = 有代码但语义/测试不完整；**无** = 未找到实现。当前 TypeScript 分页源码为 [paginator](../src/browser/pagination/paginator.ts)、[text](../src/browser/pagination/text.ts)、[table](../src/browser/pagination/table.ts)、[list](../src/browser/pagination/list.ts)、[footnotes](../src/browser/pagination/footnotes.ts)、[geometry](../src/browser/pagination/geometry.ts)、[PageWriter](../src/browser/pagination/page-writer.ts)，端到端样稿为 [基础 smoke](../scripts/smoke.mjs)与[列表/脚注 smoke](../scripts/list-footnote-smoke.mjs)。
 - 优先级只表示交付顺序，三档均为 required：**P0** 可发布的基础分页正确性；**P1** 长文档产品能力；**P2** 专业出版、复杂 CSS 与高阶体验。
 - 证据层级：W3C 规范定义目标；官方支持矩阵优先说明承诺；官方源码/测试只能证明存在实现路径。Paged.js [支持表](https://pagedjs.org/en/documentation/14-supported-feature-of-the-w3c-specifications/)写于 2019 年，与 2026 年 main 源码存在差异，冲突项一律标 ◐。
 - 普通 CSS 不在分页器内重写：选择器、cascade、`@media`/`@supports`/`@layer`、变量、字体 shaping 及基础 flex/grid/transform/SVG 绘制交给固定版本 Chromium；自研层负责分页相关规则、fragmentation 和跨页状态，并用浏览器升级回归保证透传能力不退化。
@@ -60,7 +60,7 @@
 | P0-11 | IMG/picture/SVG 按 intrinsic ratio、object-fit 和加载状态布局；不得把 SVG 栅格化。[V CSS Images/SVG](https://docs.vivliostyle.org/en/reference/supported-css-features/#scalable-vector-graphics-svg-2) | data URL、坏图、迟到图、viewBox SVG、跨页 figure；PDF 放大仍为矢量 | **部**：IMG/SVG 原子、等 image.decode；picture/坏图/矢量未专项验收 |
 | P0-12 | 溢出检测同时覆盖 layout 与 visual bounds，二维 transform 后仍正确；依据 [CSS Transforms](https://www.w3.org/TR/css-transforms-1/) | scale/translate/rotate 后触碰四边；不裁切、不误多页，诊断报告视觉矩形 | **部**：扫描后代 rect，覆盖 scale/translate；rotate/3D/跨页容器未保证 |
 | P0-13 | 字体 shaping 交给 Chrome，但内核必须锁字体、locale、fallback 并在 ready 后测量。[V `@font-face`](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-fonts-3) | CJK/emoji/连字/可变字体加载前后；页数不漂移，缺字/替代字体可诊断 | **部**：等 `document.fonts.ready`；远程字体被阻断且无上传/fallback 报告 |
-| P0-14 | 每次分页有最大页数/迭代/DOM 节点/时间预算和循环进度不变量；上游已有 [Paged 表格挂起](https://github.com/pagedjs/pagedjs/issues/340) | 恶意 avoid、零高盒、超长表格；在预算内成功或以结构化错误停止 | **部**：已有可注入页数/操作上限，Effect timeout 会终止 target，且验证后续渲染可恢复；DOM 节点硬上限与更细粒度取消仍缺 |
+| P0-14 | 每次分页有最大页数/迭代/DOM 节点/时间预算和循环进度不变量；上游已有 [Paged 表格挂起](https://github.com/pagedjs/pagedjs/issues/340) | 恶意 avoid、零高盒、超长表格；在预算内成功或以结构化错误停止 | **部**：已有可注入页数/操作上限，Node AbortSignal 会关闭本次 headless 浏览器；DOM 节点硬上限与分页热路径中的更细粒度取消仍缺 |
 | P0-15 | 结构化诊断至少含 code、source selector/ref、page、decision、measured/available bounds、fallback；hooks 参考 [Paged overflow/break](https://pagedjs.org/en/documentation/10-handlers-hooks-and-custom-javascript/) | 超高图、坏资源、强制 break 冲突、表格降级；UI 可定位原节点并复现 | **部**：超高缩放/溢出、补白和坏图已有 code/sourceRef/page/decision；尚缺统一 measured/available bounds、selector 与完整决策链 |
 | P0-16 | 性能是分页模块 interface 的一部分：固定基准机/Chrome/字体/语料，约束首屏、全量、增量、P95、长任务、峰值内存和 DOM 节点；禁止每个候选重扫整页或整棵子树 | 10/100/500 页文本、表格、图片和混合语料各跑冷热 10 次；发布不得超过已批准绝对预算，P95 时间/内存不得回退 10% | **部**：已有版本化预算、10/100/500 页门禁、批次/几何/DOM/Chrome 指标，已移除全页扫描并优化表格试排；50ms 长任务门禁仍失败，不能宣称达标 |
 | P0-17 | `ol`/`ul` 与任意深度嵌套列表跨页时保持 marker、缩进和隐式 `list-item` counter；遵守 `start`、`reversed`、`li[value]`。[CSS Lists 3](https://www.w3.org/TR/css-lists-3/#declaring-a-list-item) | 三层列表跨 5 页，父项只显示一次 marker，continuation 保持缩进；正序/倒序/value 的每页首项正确 | **已**：PageWriter 在提交点记录容器 continuation，有序列表片段重新计算首项 ordinal；A5 五页 PDF 覆盖 start/reversed/value 与父项跨页 |
@@ -79,7 +79,7 @@
 | P1-08 | root/non-root multicol 建两级 fragmentainer，处理 column-fill/span 与 page/column break。[V multicol 限制](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-multi-column-layout-1) | 两栏文章跨 3 页，栏中 footnote/表格/column-span；阅读顺序正确 | **无** |
 | P1-09 | flex/grid 至少“原子保真”：若单页可容纳必须保持浏览器结果；超页要明确 move/scale/error，不能静默拆坏 | flex wrap、grid span/auto-placement、嵌套文本；截图与 Chrome 基线一致 | **部**：作为原子块；只有统一 oversize 策略和间接 smoke |
 | P1-10 | 全部几何以 logical block/inline axes 表达；支持 vertical-rl/lr、CJK 禁则、ruby、bidi。[Writing Modes](https://www.w3.org/TR/css-writing-modes-3/)、[Ruby](https://www.w3.org/TR/css-ruby-1/) | 竖排日中混排+ruby+阿拉伯数字+bidi；断页方向、页序、复制顺序正确 | **无**：算法硬编码 bottom/right 与横排字符切分 |
-| P1-11 | 预览协议含 monotonic revision、取消/丢弃 stale result、首屏进度、全量精确模式；参考 [V renderAllPages](https://docs.vivliostyle.org/en/viewer/vivliostyle-viewer/) | 500 页输入连续编辑 20 次；只显示最新 revision，首屏/全量分别计时 | **部**：服务端渲染已支持真实取消并恢复 Chrome target；revision、stale 丢弃、首屏和增量预览未实现 |
+| P1-11 | 预览协议含 monotonic revision、取消/丢弃 stale result、首屏进度、全量精确模式；参考 [V renderAllPages](https://docs.vivliostyle.org/en/viewer/vivliostyle-viewer/) | 500 页输入连续编辑 20 次；只显示最新 revision，首屏/全量分别计时 | **部**：PaginatedView 已用 monotonic revision 实现 latest-wins，并拒绝 stale Promise；尚未中断所有底层准备工作，也无首屏/增量模式 |
 | P1-12 | 提供自有、版本化的语义扩展 interface：输入阶段产生受校验 Patch，布局阶段只读观察 Decision/PageSummary；参考 [Paged hooks](https://pagedjs.org/en/documentation/10-handlers-hooks-and-custom-javascript/)覆盖的能力，但不照搬名称、调用顺序或 live DOM 修改模型 | 两扩展按确定顺序改输入/记录 break；能力声明、超时、异常和版本不兼容均隔离，不得写坏 live DOM/内核状态 | **部**：已有 apiVersion 1、确定顺序输入转换、深冻结隔离观察快照及观察异常隔离；Patch 冲突、能力声明和扩展耗时预算未实现 |
 | P1-13 | 克隆/拆分后保留语义元素、ARIA、lang、alt、阅读顺序与 focus/link target；DPUB 角色见 [DPUB-ARIA 1.1](https://www.w3.org/TR/dpub-aria-1.1/) | heading/list/table/figure/footnote 的可访问树与源文档等价；重复内容隐藏或正确标记 | **部**：大多属性随 clone 保留；无语义树验收，重复 thead/running 策略未定义 |
 
@@ -96,11 +96,11 @@
 | P2-07 | PDF tagged/outline/附件/PDF-A/UA 属于导出层，但分页器必须提供语义与页目标映射；CDP 提供实验性 [tagged/outline](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-printToPDF) | PAC/veraPDF + 阅读器验证 heading/list/table/link、书签和语言；失败不可宣称合规 | **无**：`printToPDF` 未请求 tagged/outline，也无语义映射 |
 | P2-08 | 真正增量布局：从最早受影响 break token 继续，缓存必须包含 counter/string/float/table/font 状态；公开 API 对照 [V pagination progress](https://docs.vivliostyle.org/en/reference/api/) | 修改第 250/500 页一字；前 249 页节点/哈希复用，结果与全量排版一致 | **无** |
 | P2-09 | 支持单/多 HTML、Web Publication 与 EPUB 输入，统一解析 manifest/TOC、资源基址、spine 顺序和 LTR/RTL page progression；对标 [V Viewer 文档类型](https://docs.vivliostyle.org/en/viewer/vivliostyle-viewer/) | 三章多 HTML、WebPub manifest、含竖排章节的 EPUB；跨文档链接/计数/命名页连续且资源可复现 | **无**：当前只接收单段 HTML/CSS 字符串 |
-| P2-10 | 提供分页 DOM Viewer：单页/对页/自动对页、缩放、页内导航、TOC、全量/快速预览模式；对标 [V CoreViewer API](https://docs.vivliostyle.org/en/reference/api/) 与 [Paged Previewer](https://github.com/pagedjs/pagedjs#npm-module) | 500 页文档首屏可交互，切换 spread/zoom/TOC；精确导出前强制完成全量分页 | **部**：仅在 PDF 完成后用 iframe 预览，无原生分页 Viewer |
+| P2-10 | 提供分页 DOM Viewer：单页/对页/自动对页、缩放、页内导航、TOC、全量/快速预览模式；对标 [V CoreViewer API](https://docs.vivliostyle.org/en/reference/api/) 与 [Paged Previewer](https://github.com/pagedjs/pagedjs#npm-module) | 500 页文档首屏可交互，切换 spread/zoom/TOC；精确导出前强制完成全量分页 | **部**：PaginatedView 已在宿主 Chromium 中独立输出分页 DOM；spread/zoom/TOC、虚拟化和快速模式未实现 |
 
-## 6. Effect 与分页热路径边界
+## 6. 执行编排与分页热路径边界
 
-Effect 只用于服务编排：请求 Schema、Chrome 生命周期/Scope、并发 Semaphore、timeout/cancel、typed error、观测，以及真实 seam 的 Layer 装配。分页热路径保持普通 JavaScript 可恢复状态机，几何读取集中、DOM 写入批处理；资源 ready 是进入状态机前的异步 barrier。依赖注入使用显式构造参数/Effect Layer，不使用 service locator。Effect 的 AbortSignal 已传入 Chrome session；timeout 会终止正在执行的 target，隔离冒烟验证 2 秒内返回 504 且后续渲染恢复。浏览器内 scheduler、limits 和 extension host 通过显式依赖注入。
+输入 Schema 只负责边界校验；浏览器和 Node 用普通 Promise、AbortSignal 与显式参数编排。分页热路径保持普通 JavaScript 可恢复状态机，几何读取集中、DOM 写入批处理；资源 ready 与 Stable Snapshot 是进入状态机前的异步 barrier。Node Adapter 管理 Puppeteer BrowserContext 与浏览器关闭，PaginatedView 管理 revision 和 iframe；两者都不把生命周期逻辑放进分页模块，也不使用 service locator。
 
 ## 7. 实施顺序与 Definition of Done
 
