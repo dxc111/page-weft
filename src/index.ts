@@ -19,6 +19,8 @@ export type {
 } from "./browser/failure-policy.js"
 export { FailurePolicyError } from "./browser/failure-policy.js"
 export type { OversizeMode, PaperFormat } from "./render-model.js"
+export { TocError } from "./toc.js"
+export type { TocEntry, TocOptions, TocReport } from "./toc.js"
 export {
   assertSupportedChromium,
   minimumChromiumMajor,

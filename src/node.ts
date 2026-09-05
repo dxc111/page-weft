@@ -5,6 +5,8 @@ export {
   paginationCapabilities
 } from "./contract.js"
 export type { RenderRequest } from "./contract.js"
+export { TocError } from "./toc.js"
+export type { TocEntry, TocOptions, TocReport } from "./toc.js"
 export { HeadlessRenderTimeoutError, renderPdf } from "./headless/render-pdf.js"
 export type {
   HeadlessPdfOptions,

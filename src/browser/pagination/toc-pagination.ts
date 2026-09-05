@@ -1,0 +1,104 @@
+import type { RenderRequest } from "../../contract.js"
+import { flattenToc, TocError, type TocEntry } from "../../toc.js"
+import { createExtensionHost } from "./extensions.js"
+import { paginate as paginateOnce, type PaginationDependencies, type PaginationReport } from "./paginator.js"
+import { fillTocPages, prepareToc, tocStyles } from "./toc-source.js"
+
+const locateTargets = (entries: ReadonlyArray<TocEntry>): Map<string, number> => {
+  const wanted = new Set(flattenToc(entries).map(({ id }) => id))
+  const targets = new Map<string, number>()
+  for (const page of document.querySelectorAll<HTMLElement>(".h2p-output > .h2p-page")) {
+    for (const node of page.querySelectorAll<HTMLElement>("[id]")) {
+      if (wanted.has(node.id) && !targets.has(node.id)) targets.set(node.id, Number(page.dataset.pageNumber))
+    }
+  }
+  for (const id of wanted) {
+    if (!targets.has(id)) throw new TocError("TOC_MISSING_TARGET", `分页后找不到目录目标：${id}`)
+  }
+  return targets
+}
+
+const resolveEntries = (entries: ReadonlyArray<TocEntry>, targets: ReadonlyMap<string, number>): TocEntry[] =>
+  entries.map((item) => ({
+    ...item,
+    page: targets.get(item.id)!,
+    pageLabel: String(targets.get(item.id)!),
+    children: resolveEntries(item.children, targets)
+  }))
+
+export const paginate = async (
+  request: RenderRequest,
+  dependencies: PaginationDependencies = {}
+): Promise<PaginationReport> => {
+  if (!request.toc) return paginateOnce(request, dependencies)
+  const options = request.toc === true ? {} : request.toc
+  const maxPasses = options.maxPasses ?? 8
+  if (!Number.isInteger(maxPasses) || maxPasses < 1 || maxPasses > 20) {
+    throw new TocError("TOC_INVALID_INPUT", "maxPasses 必须是 1–20 的整数")
+  }
+  const startedAt = performance.now()
+  const maxLayoutMs = dependencies.limits?.maxLayoutMs ?? 30_000
+  const maxOperations = dependencies.limits?.maxOperations ?? 1_000_000
+  const observerWarnings: string[] = []
+  const host = createExtensionHost(dependencies.extensions, (extension, error) => {
+    observerWarnings.push(`扩展 ${extension.id} 的观察钩子失败：${String(error)}`)
+  })
+  const input = await host.transformInput({ html: request.html, css: request.css })
+  let html = input.html
+  let css = `${tocStyles}\n${input.css}`
+  let entries: ReadonlyArray<TocEntry> | undefined
+  let targets = new Map<string, number>()
+  let previousSignature: string | undefined
+  const seen = new Set<string>()
+  let operations = 0
+  const checkBudget = () => {
+    if (performance.now() - startedAt >= maxLayoutMs || operations >= maxOperations) {
+      throw new TocError("TOC_NOT_CONVERGED", "目录重排超过整个任务的时间或操作预算")
+    }
+  }
+  for (let pass = 1; pass <= maxPasses; pass++) {
+    checkBudget()
+    const report = await paginateOnce({ ...request, html, css }, {
+      ...dependencies,
+      limits: { ...dependencies.limits, maxLayoutMs: maxLayoutMs - (performance.now() - startedAt), maxOperations: maxOperations - operations },
+      extensions: [{ id: "toc-observer", apiVersion: 1, observe: (event) =>
+        event.type === "completed" ? Promise.resolve() : host.observe(event) }],
+      prepareSource: (source, resolvedCss) => {
+        dependencies.prepareSource?.(source, resolvedCss)
+        if (!entries) {
+          entries = prepareToc(source, options)
+          // Keep embedded head styles when later passes rebuild the prepared body.
+          css = resolvedCss
+          const snapshot = source.cloneNode(true) as HTMLElement
+          snapshot.querySelectorAll("style").forEach((node) => node.remove())
+          html = snapshot.innerHTML
+        }
+        fillTocPages(source, targets)
+        checkBudget()
+      }
+    })
+    const metrics = report.diagnostics.performance as { operations: number }
+    operations += metrics.operations
+    checkBudget()
+    targets = locateTargets(entries!)
+    const signature = JSON.stringify([report.pageCount, [...targets]])
+    if (!entries!.length || signature === previousSignature) {
+      const result: PaginationReport = {
+        ...report,
+        toc: { entries: resolveEntries(entries!, targets), passes: pass },
+        warnings: [...report.warnings, ...observerWarnings],
+        diagnostics: { ...report.diagnostics, performance: {
+          ...report.diagnostics.performance as object,
+          totalMs: performance.now() - startedAt,
+          operations
+        } }
+      }
+      await host.observe({ type: "completed", ...result })
+      return result
+    }
+    if (seen.has(signature)) throw new TocError("TOC_NOT_CONVERGED", "目录页码出现重复振荡")
+    seen.add(signature)
+    previousSignature = signature
+  }
+  throw new TocError("TOC_NOT_CONVERGED", `目录在 ${maxPasses} 轮分页后仍未稳定`)
+}

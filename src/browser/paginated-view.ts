@@ -6,6 +6,7 @@ import { browserRuntimeKey, type BrowserRuntimeWindow } from "./browser-protocol
 import { handlePreparationFailures, type FailurePolicy } from "./failure-policy.js"
 import browserRuntimeSource from "./runtime-source.js"
 import { prepareSourceHtml, type ScriptExecutionOptions } from "./source-preparation.js"
+import { restoreTocError, type TocOptions } from "../toc.js"
 
 export type PaginatedViewSource = string | Element | DocumentFragment
 export type PaginatedViewRequest = Readonly<{
@@ -15,6 +16,7 @@ export type PaginatedViewRequest = Readonly<{
   landscape: boolean
   marginMm: number
   oversizeMode: OversizeMode
+  toc?: boolean | TocOptions
   scripts?: ScriptExecutionOptions
   failurePolicy?: FailurePolicy
   failurePolicyTimeoutMs?: number
@@ -153,7 +155,7 @@ export class PaginatedView {
       })
     } catch (error) {
       if (revision !== this.#revision) throw new PaginatedViewSupersededError()
-      throw error
+      throw restoreTocError(error)
     }
   }
 

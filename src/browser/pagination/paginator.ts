@@ -1,5 +1,6 @@
 // TypeScript source; bundled for the browser runtime.
 import type { RenderRequest } from "../../contract.js"
+import type { TocReport } from "../../toc.js"
 import { sanitizeSnapshot } from "../sanitize-snapshot.js"
 import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 import { usePrintMedia } from "./print-media.js"
@@ -53,12 +54,14 @@ export type PaginationDependencies = Readonly<{
   scheduler?: LayoutScheduler
   limits?: Partial<PaginationLimits>
   extensions?: ReadonlyArray<PaginationExtension>
+  prepareSource?: (source: HTMLElement, css: string) => void
 }>
 
 export type PaginationReport = Readonly<{
   pageCount: number
   warnings: ReadonlyArray<string>
   diagnostics: Readonly<Record<string, unknown>>
+  toc?: TocReport
 }>
 
 const forcedBreak = (value: string) => ["always", "page", "left", "right", "recto", "verso"].includes(value)
@@ -372,6 +375,7 @@ export const paginate = async (
     await document.fonts.ready
     const images = [...source.querySelectorAll<HTMLImageElement>("img")]
     const imageResults = await Promise.allSettled(images.map((image) => image.decode()))
+    dependencies.prepareSource?.(source, sourceCss)
     const footnotes = prepareFootnotes(source, warnings, translatedCss.found)
     const snapshot = indexSnapshot(source)
     imageResults.forEach((result, index) => {

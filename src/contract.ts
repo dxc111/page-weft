@@ -15,6 +15,13 @@ const Margin = Schema.Number.pipe(
   Schema.between(0, 50, { message: () => "页边距必须在 0–50 mm 之间" })
 )
 
+const TocOptionsSchema = Schema.Struct({
+  selector: Schema.optionalWith(Schema.String.pipe(Schema.minLength(1)), { exact: true }),
+  title: Schema.optionalWith(Schema.String, { exact: true }),
+  container: Schema.optionalWith(Schema.String.pipe(Schema.minLength(1)), { exact: true }),
+  maxPasses: Schema.optionalWith(Schema.Number.pipe(Schema.int(), Schema.between(1, 20)), { exact: true })
+})
+
 export const RenderRequestSchema = Schema.Struct({
   html: Html,
   css: Css,
@@ -22,7 +29,8 @@ export const RenderRequestSchema = Schema.Struct({
   landscape: Schema.Boolean,
   printBackground: Schema.Boolean,
   marginMm: Margin,
-  oversizeMode: Schema.Literal(...oversizeModes)
+  oversizeMode: Schema.Literal(...oversizeModes),
+  toc: Schema.optionalWith(Schema.Union(Schema.Boolean, TocOptionsSchema), { exact: true })
 })
 
 export type RenderRequest = typeof RenderRequestSchema.Type
