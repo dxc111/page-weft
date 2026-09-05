@@ -3,6 +3,12 @@ import { describe, it } from "node:test"
 import { CliUsageError, parseCliOptions } from "../src/cli-options.js"
 
 describe("CLI options", () => {
+  it("enables a directory only when --toc is supplied", () => {
+    const options = parseCliOptions(["input.html", "--toc"])
+    assert.equal(options.mode === "render" && options.toc, true)
+    const plain = parseCliOptions(["input.html"])
+    assert.equal(plain.mode === "render" && plain.toc, undefined)
+  })
   it("requires output and base directory for stdin", () => {
     assert.throws(() => parseCliOptions(["-"]), CliUsageError)
     assert.throws(() => parseCliOptions(["-", "--output", "out.pdf"]), /--base-dir/)

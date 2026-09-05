@@ -16,11 +16,14 @@ import {
   type StableSnapshot
 } from "../browser/source-preparation.js"
 import { findChromiumExecutable } from "./chromium.js"
+import { restoreTocError, type TocReport } from "../toc.js"
+import { addTocOutline } from "./toc-outline.js"
 
 export type PaginationReport = Readonly<{
   pageCount: number
   warnings: ReadonlyArray<string>
   diagnostics?: unknown
+  toc?: TocReport
 }>
 
 export type RenderOutput = Readonly<{
@@ -50,13 +53,14 @@ const renderRuntimePath = fileURLToPath(new URL("./public/render.js", import.met
 
 const normalizeReport = (value: unknown): PaginationReport => {
   if (!value || typeof value !== "object") return { pageCount: 0, warnings: [] }
-  const report = value as { pageCount?: unknown; warnings?: unknown; diagnostics?: unknown }
+  const report = value as { pageCount?: unknown; warnings?: unknown; diagnostics?: unknown; toc?: TocReport }
   return {
     pageCount: typeof report.pageCount === "number" ? report.pageCount : 0,
     warnings: Array.isArray(report.warnings)
       ? report.warnings.filter((warning): warning is string => typeof warning === "string")
       : [],
-    ...(report.diagnostics === undefined ? {} : { diagnostics: report.diagnostics })
+    ...(report.diagnostics === undefined ? {} : { diagnostics: report.diagnostics }),
+    ...(report.toc ? { toc: report.toc } : {})
   }
 }
 
@@ -267,19 +271,24 @@ export const renderPdf = async (
     }, await page.metrics(), browserVersion)
     const [baseWidth, baseHeight] = paperSizeMm[request.format]
     const [width, height] = request.landscape ? [baseHeight, baseWidth] : [baseWidth, baseHeight]
-    const bytes = await page.pdf({
+    let bytes = await page.pdf({
       width: `${width}mm`,
       height: `${height}mm`,
       printBackground: request.printBackground,
       preferCSSPageSize: true,
       margin: { top: 0, right: 0, bottom: 0, left: 0 }
     })
+    if (report.toc?.entries.length) {
+      const diagnostics = report.diagnostics as { pageGeometry: Parameters<typeof addTocOutline>[4] }
+      bytes = await addTocOutline(bytes, page, report.toc, report.pageCount, diagnostics.pageGeometry)
+    }
     await context.close()
     if (timedOut) throw new HeadlessRenderTimeoutError(timeoutMs)
+    if (options.signal?.aborted) throw options.signal.reason ?? new Error("渲染已中止")
     return { bytes, report }
   } catch (error) {
     if (timedOut) throw new HeadlessRenderTimeoutError(timeoutMs)
-    throw error
+    throw restoreTocError(error)
   } finally {
     globalThis.clearTimeout(timeout)
     options.signal?.removeEventListener("abort", abort)

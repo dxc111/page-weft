@@ -18,6 +18,7 @@ export type CliOptions = Readonly<{
   allowRemoteResources: boolean
   force: boolean
   scripts: boolean
+  toc?: boolean
   scriptReady: "load" | "signal"
   scriptTimeoutMs: number
   errorPolicy: "abort" | "continue" | "skip"
@@ -63,6 +64,7 @@ export const parseCliOptions = (arguments_: ReadonlyArray<string>): CliOptions =
   let allowRemoteResources = false
   let force = false
   let scripts = false
+  let toc = false
   let scriptReady: "load" | "signal" = "load"
   let scriptTimeoutMs = 5_000
   let errorPolicy: "abort" | "continue" | "skip" = "abort"
@@ -116,6 +118,8 @@ export const parseCliOptions = (arguments_: ReadonlyArray<string>): CliOptions =
       force = true
     } else if (argument === "--scripts") {
       scripts = true
+    } else if (argument === "--toc") {
+      toc = true
     } else if (argument.startsWith("-")) {
       if (argument !== "-") throw new CliUsageError(`未知选项：${argument}`)
       if (input) throw new CliUsageError("只能提供一个 HTML 输入")
@@ -146,6 +150,7 @@ export const parseCliOptions = (arguments_: ReadonlyArray<string>): CliOptions =
     allowRemoteResources,
     force,
     scripts,
+    ...(toc ? { toc: true } : {}),
     scriptReady,
     scriptTimeoutMs,
     errorPolicy,

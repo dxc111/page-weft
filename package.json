@@ -60,6 +60,7 @@
   },
   "dependencies": {
     "effect": "3.22.1",
+    "pdf-lib": "1.17.1",
     "puppeteer-core": "^25.9.0"
   },
   "devDependencies": {

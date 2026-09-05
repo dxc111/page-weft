@@ -28,6 +28,7 @@ const help = `Pageweft
   --landscape                 横向页面
   --no-background             不打印背景
   --oversize <策略>           scale 或 overflow
+  --toc                       生成目录、目标页码和 PDF 书签
   --allow-remote              允许 HTTP(S) 子资源
   --scripts                   在隔离页面执行输入脚本并生成稳定快照
   --script-ready <方式>       load 或 signal，默认 load
@@ -89,7 +90,8 @@ const readInput = async (options: Extract<CliOptions, { mode: "render" }>) => {
     landscape: options.landscape,
     printBackground: options.printBackground,
     marginMm: options.marginMm,
-    oversizeMode: options.oversizeMode
+    oversizeMode: options.oversizeMode,
+    ...(options.toc ? { toc: true } : {})
   }))
 }
 
