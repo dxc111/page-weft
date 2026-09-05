@@ -36,7 +36,7 @@
 | flex/grid | ◐ 浏览器可布局，但无分页承诺；beta 有 [flex 性能回归](https://github.com/pagedjs/pagedjs/issues/247) | ◐ Flex 明确列出；Grid 未列入专门支持项，未处理属性由浏览器承担 | P1 保证原子保真；内部 fragmentation 单列 P2 |
 | multicol | ? 无明确完整支持矩阵 | ◐ [root/non-root multicol](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-multi-column-layout-1)有不同实现与限制 | 页/栏两级 fragmentainer、column-span 与 break 优先级分开建模 |
 | writing modes/CJK/ruby/bidi | ? 主要随浏览器，Paged 专项承诺不足 | ✅ writing-mode/text-orientation/ruby/unicode-bidi，[CSS 表](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-writing-modes-3) | 所有几何用 logical axes；断行以 grapheme/CJK 规则为准 |
-| 链接、TOC、PDF bookmarks | ◐ target 引用与浏览器链接；矩阵明确 PDF bookmarks ❌ | ✅ [TOC 生成](https://docs.vivliostyle.org/en/cli/toc-page/)并可从 TOC 生成书签 | fragment ID 映射、内部链接、TOC 页码和 PDF outline 分层实现 |
+| 链接、TOC、PDF bookmarks | ◐ core 提供 target 引用；pagedjs-cli 用 pdf-lib 生成 outline，见[源码核对](toc-implementation-research.md) | ✅ [TOC 生成](https://docs.vivliostyle.org/en/cli/toc-page/)并可从 TOC 生成书签 | fragment ID 映射、内部链接、TOC 页码和 PDF outline 分层实现 |
 | 字体与资源 | ◐ 浏览器资源；[入门](https://pagedjs.org/en/documentation/2-getting-started-with-paged.js/)要求资源加载后分页 | ✅ `@font-face`/unicode-range；Viewer 有 [CORS 限制](https://docs.vivliostyle.org/en/viewer/vivliostyle-viewer/) | 资产解析、超时、确定性 fallback 与 ready barrier 是内核契约 |
 | 预览/渐进布局 | ◐ Previewer 输出全 flow，可逐页 hook；无公开编辑 delta API | ◐ [`renderAllPages=false`](https://docs.vivliostyle.org/en/viewer/vivliostyle-viewer/)快速加载但页数粗略，不是完整虚拟化 | revision/cancel/stale-result、首屏与精确全量必须分开 |
 | hooks/扩展点 | ✅ [parse/layout/overflow/break/render hooks](https://pagedjs.org/en/documentation/10-handlers-hooks-and-custom-javascript/) | ◐ [`plugin.registerHook`](https://docs.vivliostyle.org/en/reference/api/)存在，但公开文档只明确 pagination progress hook | 事件只暴露只读快照；扩展异常、耗时和 DOM 修改均受控 |
@@ -73,8 +73,8 @@
 | P1-02 | 16 个 margin boxes 参与尺寸计算，支持 content、边框背景、对齐、溢出；见 [Page 3 margin boxes](https://www.w3.org/TR/css-page-3/#margin-boxes) | 四边各放长短内容、页码和图标；正文不得与 margin box 重叠 | **部**：把标准 margin boxes 交给 Chrome 131+ 原生打印实现，已对 top/bottom 做 3 页文本和图像验收；16 区、溢出与伪类组合矩阵未完成 |
 | P1-03 | page/pages、自定义 counter、`@counter-style` 与生成内容在 fragment、blank、named page 间 reset/set/increment 正确。[Page counters](https://www.w3.org/TR/css-page-3/#page-based-counters) | 罗马前言+阿拉伯正文+附录重置，`::before`/`attr()` 生成编号；TOC 与 margin box 一致 | **部**：原生 margin box 的 `page/pages` 已验证 1/3～3/3；自定义 counter、reset/set、blank/named page 尚未验收 |
 | P1-04 | named strings/running elements 支持 first/start/last/first-except，并在重排后稳定。[GCPM](https://www.w3.org/TR/css-gcpm-3/#running-headers-and-footers) | 章节标题跨页、章首页空页眉、左右页不同；长标题可控截断 | **无** |
-| P1-05 | target-counter(s)/target-text 建立目标索引和收敛重排，`leader()` 生成目录引导线，检测页码位数引发的振荡。[GCPM cross refs](https://www.w3.org/TR/css-gcpm-3/#cross-references) | 多级 TOC 的点线+目标标题+页码，“第 9/10 页”宽度变化；最多 N 轮收敛，否则诊断 | **无** |
-| P1-06 | 内外链、内部锚点、TOC 与 PDF outline 分开建模；书签属性见 [GCPM bookmarks](https://www.w3.org/TR/css-gcpm-3/#bookmarks) | 点击 30 个跨页锚点、重复标题、中文书签；目标页和 outline 层级正确 | **部**：保留首个 ID、移除 continuation ID；未测 PDF links/outline |
+| P1-05 | target-counter(s)/target-text 建立目标索引和收敛重排，`leader()` 生成目录引导线，检测页码位数引发的振荡。[GCPM cross refs](https://www.w3.org/TR/css-gcpm-3/#cross-references) | 多级 TOC 的点线+目标标题+页码，“第 9/10 页”宽度变化；最多 N 轮收敛，否则诊断 | **部**：`toc` 自动/作者目录、目标索引、点线样式、共享预算和有界重排已实现；覆盖 9/10、99/100 及数字变宽引发 4 轮收敛；仅物理页号，不支持通用 CSS target 函数与 leader() |
+| P1-06 | 内外链、内部锚点、TOC 与 PDF outline 分开建模；书签属性见 [GCPM bookmarks](https://www.w3.org/TR/css-gcpm-3/#bookmarks) | 点击 30 个跨页锚点、重复标题、中文书签；目标页和 outline 层级正确 | **部**：TOC 共享树驱动浏览器导航、PDF 内链及 outline；已验重复标题、中文 ID/书签、作者层级、Node/CLI 物理页目标；未覆盖全部 GCPM bookmark 属性和阅读器组合 |
 | P1-07 | `position:fixed`、普通 float 与 absolute/out-of-flow 定义分页归属和重复规则 | fixed 水印/页眉、左右 float、absolute 注释跨页；不遮正文、不重复 ID | **无**：普通 float/fixed 仅由 clone/browser 偶然呈现 |
 | P1-08 | root/non-root multicol 建两级 fragmentainer，处理 column-fill/span 与 page/column break。[V multicol 限制](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-multi-column-layout-1) | 两栏文章跨 3 页，栏中 footnote/表格/column-span；阅读顺序正确 | **无** |
 | P1-09 | flex/grid 至少“原子保真”：若单页可容纳必须保持浏览器结果；超页要明确 move/scale/error，不能静默拆坏 | flex wrap、grid span/auto-placement、嵌套文本；截图与 Chrome 基线一致 | **部**：作为原子块；只有统一 oversize 策略和间接 smoke |
@@ -93,10 +93,10 @@
 | P2-04 | flex/grid 内部真正 fragmentation，遵守 item order、span、baseline 与 break 规则 | 超页 flex column、12 行 grid、item 内表格；无重叠/丢项，DOM 阅读序不变 | **无** |
 | P2-05 | rotate/skew/3D、`transform-box`、内容 `zoom` 与跨页 transformed container 有规范化策略 | 四角旋转越界、嵌套 scale+rotate、zoom 50/200%；visual bounds 与截图一致 | **部**：只承诺常见二维 scale/translate |
 | P2-06 | SVG use/filter/mask、canvas 静态快照、MathML 与 form controls 的矢量/语义输出 | 复杂 SVG、MathML、checkbox/input；输出不空白，打印与预览一致 | **部**：SVG/canvas 只作为原子 DOM，脚本被移除，未专项验证 |
-| P2-07 | PDF tagged/outline/附件/PDF-A/UA 属于导出层，但分页器必须提供语义与页目标映射；CDP 提供实验性 [tagged/outline](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-printToPDF) | PAC/veraPDF + 阅读器验证 heading/list/table/link、书签和语言；失败不可宣称合规 | **无**：`printToPDF` 未请求 tagged/outline，也无语义映射 |
+| P2-07 | PDF tagged/outline/附件/PDF-A/UA 属于导出层，但分页器必须提供语义与页目标映射；CDP 提供实验性 [tagged/outline](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-printToPDF) | PAC/veraPDF + 阅读器验证 heading/list/table/link、书签和语言；失败不可宣称合规 | **部**：启用 toc 时由导出层写入 PDF outline，目标取最终分页 ID；tagged、附件、PDF-A/UA 与 PAC/veraPDF 尚未验收 |
 | P2-08 | 真正增量布局：从最早受影响 break token 继续，缓存必须包含 counter/string/float/table/font 状态；公开 API 对照 [V pagination progress](https://docs.vivliostyle.org/en/reference/api/) | 修改第 250/500 页一字；前 249 页节点/哈希复用，结果与全量排版一致 | **无** |
 | P2-09 | 支持单/多 HTML、Web Publication 与 EPUB 输入，统一解析 manifest/TOC、资源基址、spine 顺序和 LTR/RTL page progression；对标 [V Viewer 文档类型](https://docs.vivliostyle.org/en/viewer/vivliostyle-viewer/) | 三章多 HTML、WebPub manifest、含竖排章节的 EPUB；跨文档链接/计数/命名页连续且资源可复现 | **无**：当前只接收单段 HTML/CSS 字符串 |
-| P2-10 | 提供分页 DOM Viewer：单页/对页/自动对页、缩放、页内导航、TOC、全量/快速预览模式；对标 [V CoreViewer API](https://docs.vivliostyle.org/en/reference/api/) 与 [Paged Previewer](https://github.com/pagedjs/pagedjs#npm-module) | 500 页文档首屏可交互，切换 spread/zoom/TOC；精确导出前强制完成全量分页 | **部**：PaginatedView 已在宿主 Chromium 中独立输出分页 DOM；spread/zoom/TOC、虚拟化和快速模式未实现 |
+| P2-10 | 提供分页 DOM Viewer：单页/对页/自动对页、缩放、页内导航、TOC、全量/快速预览模式；对标 [V CoreViewer API](https://docs.vivliostyle.org/en/reference/api/) 与 [Paged Previewer](https://github.com/pagedjs/pagedjs#npm-module) | 500 页文档首屏可交互，切换 spread/zoom/TOC；精确导出前强制完成全量分页 | **部**：PaginatedView 独立输出分页 DOM，toc 可折叠导航支持目标跳转；spread/zoom、虚拟化和快速模式未实现 |
 
 ## 6. 执行编排与分页热路径边界
 

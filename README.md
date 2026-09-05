@@ -61,6 +61,29 @@ console.log(result.pageCount, result.report)
 
 连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束，调用方应处理这一取消结果。`pageweft/browser` 是包根入口的显式别名。
 
+### 目录、页内导航与 PDF 书签
+
+在 `view.render()` 或 `renderPdf()` 的请求中设置 `toc: true`，即可从可见的 `h1`、`h2`、`h3` 自动生成多级目录。浏览器预览增加可折叠导航；Node/CLI 导出的 PDF 包含目录内链和同层级书签。默认关闭。
+
+需要自定义时，将 `toc` 改为选项对象：
+
+```ts
+toc: {
+  selector: "h1,h2,h3,h4", // 自动收集的标题
+  title: "章节目录",      // 自动目录标题，默认“目录”
+  container: "#contents", // 可选，必须恰好匹配一个已有容器
+  maxPasses: 8           // 最多重排轮数，默认 8，可设 1–20
+}
+```
+
+没有指定 `container` 时，优先使用已有 `[data-pageweft-toc]` 或 `<nav role="doc-toc">`；否则在正文开头插入目录。可在封面后放置 `<nav data-pageweft-toc></nav>` 来决定插入位置。目录默认在结束后另起一页，样式可用普通 CSS 覆盖。
+
+容器中已有 `a[href="#目标ID"]` 时，按作者目录处理，保留链接文字、排列顺序和嵌套 `ol/ul` 层级，并补上页码。容器中没有链接时才自动收集标题。标题已有 ID 会保留，缺少 ID 时自动生成；`data-pageweft-toc-exclude`、`hidden`、`aria-hidden="true"` 和 CSS 隐藏的标题不进入自动目录。
+
+`result.report.toc` / `output.report.toc` 返回 `{ entries, passes }`。每项包含 `id`、`title`、`level`、`page`、`pageLabel` 和 `children`。**页码是从 1 开始、包含封面和目录的物理 PDF 页号**，暂不跟随自定义 CSS counter、罗马页码或章节重置。目录样式可使用 `[data-pageweft-toc-label]`、`[data-pageweft-toc-leader]`、`[data-pageweft-page-number]`；最后一个属性由引擎管理。
+
+目录本身可以跨页。引擎回填页码后重新分页，直到目标页号与总页数稳定，所有轮次共享时间和操作预算。重复 ID、无效选择器/容器会报 `TOC_INVALID_INPUT`，失效目标报 `TOC_MISSING_TARGET`，振荡或超出轮数报 `TOC_NOT_CONVERGED`。不支持通用 CSS `target-counter()`、`target-text()`、`leader()` 或跨文档目标。
+
 ### 脚本与失败处理
 
 浏览器脚本默认不执行。确需执行输入脚本时，应显式启用，并由宿主代码决定失败后的行为：
@@ -123,6 +146,7 @@ Node 与浏览器入口共享输入快照、Failure Policy 和分页语义；最
 ```bash
 npx --no-install pageweft article.html
 npx --no-install pageweft article.html -o article.pdf --report article.report.json
+npx --no-install pageweft article.html --toc -o article-with-toc.pdf
 cat article.html | npx --no-install pageweft - --base-dir . --output article.pdf
 ```
 
@@ -131,6 +155,7 @@ cat article.html | npx --no-install pageweft - --base-dir . --output article.pdf
 - `--css print.css`：附加样式；
 - `--format A4|Letter|Legal`、`--margin 14`、`--landscape`；
 - `--oversize scale|overflow`、`--no-background`；
+- `--toc`：生成正文目录、目录内链和 PDF 书签；
 - `--allow-remote`：显式允许远程子资源；
 - `--scripts --script-ready load|signal --script-timeout 5000`：执行输入脚本；
 - `--scripts --error-policy abort|continue|skip`：选择内置失败策略；
@@ -142,7 +167,7 @@ CLI 默认拒绝覆盖文件。退出码 `1` 表示参数/输入错误，`2` 表
 
 ## 静态 Studio 与 Storybook
 
-构建后的 `dist/public/` 是 Pageweft Studio，可将该目录作为站点根目录交给静态文件服务器托管。它支持编辑 HTML/CSS、调整纸张与页边距并查看分页 DOM。Storybook 提供接口文档和分页样稿，默认开发地址为 `http://localhost:6006`：
+构建后的 `dist/public/` 是 Pageweft Studio，可将该目录作为站点根目录交给静态文件服务器托管。它支持编辑 HTML/CSS、调整纸张与页边距、勾选“生成目录”并查看分页 DOM。Storybook 提供接口文档和分页样稿，包括自动目录与作者目录，默认开发地址为 `http://localhost:6006`：
 
 ```bash
 pnpm storybook
@@ -166,7 +191,7 @@ pnpm run build:storybook
 
 ## 能力边界
 
-当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页、超高元素策略和分页诊断。
+当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页、超高元素策略、多级目录、目录导航、PDF 书签和分页诊断。
 
 flex/grid 内部分片、命名页面、随章节变化的页眉页脚（running content）、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整。复杂文档应使用实际 HTML、字体和资源验证分页结果；完整需求状态见[分页需求](docs/pagination-requirements.md)。
 
