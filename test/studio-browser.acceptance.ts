@@ -22,13 +22,15 @@ import { PaginatedView } from "/browser.js"
 const view = new PaginatedView(document.querySelector("#preview"))
 try {
   const result = await view.render({
-    source: '<article><p id="before">before</p><script>globalThis.__sourceRuns = (globalThis.__sourceRuns || 0) + 1; document.querySelector("#before").textContent = "script run " + globalThis.__sourceRuns; dispatchEvent(new Event("html2pdf:ready"))<\\/script></article>',
+    source: '<article><h1 id="before">before</h1><script>globalThis.__sourceRuns = (globalThis.__sourceRuns || 0) + 1; document.querySelector("#before").textContent = "script run " + globalThis.__sourceRuns; dispatchEvent(new Event("html2pdf:ready"))<\\/script></article>',
     css: 'article { font: 16px sans-serif }',
-    format: 'A4', landscape: false, marginMm: 14, oversizeMode: 'scale',
+    format: 'A4', landscape: false, marginMm: 14, oversizeMode: 'scale', toc: true,
     scripts: { enabled: true, ready: 'signal', timeoutMs: 3000 }
   })
   globalThis.__SCRIPT_RESULT__ = {
     pageCount: result.pageCount,
+    passes: result.report.toc.passes,
+    title: result.report.toc.entries[0].title,
     text: result.frame.contentDocument.querySelector("#before")?.textContent
   }
   document.documentElement.dataset.status = "ready"
@@ -230,6 +232,8 @@ describe("static browser studio", () => {
     page.on("pageerror", (error) => messages.push(`pageerror: ${error instanceof Error ? error.message : String(error)}`))
     try {
       await page.goto(url, { waitUntil: "networkidle0" })
+      await page.$eval("#toc", (element) => { element.closest("details")!.open = true })
+      await page.click("#toc")
       await page.click("#render")
       try {
         await page.waitForFunction(() => document.querySelector("#status")?.textContent?.startsWith("完成"), {
@@ -242,6 +246,8 @@ describe("static browser studio", () => {
       const frame = page.frames().find((candidate) => candidate !== page.mainFrame())
       assert.ok(frame, "preview iframe was not created")
       assert.ok(await frame.$$eval(".h2p-page", (pages) => pages.length) >= 1)
+      assert.ok(await frame.$("[data-pageweft-toc]"))
+      assert.ok(await frame.$("[data-pageweft-navigation] a"))
       assert.deepEqual(apiRequests, [])
     } finally {
       await page.close()
@@ -254,10 +260,12 @@ describe("static browser studio", () => {
       await page.goto(`${url}/script-fixture`, { waitUntil: "networkidle0" })
       await page.waitForFunction(() => document.documentElement.dataset.status === "ready", { timeout: 10_000 })
       const result = await page.evaluate(() => (globalThis as typeof globalThis & {
-        __SCRIPT_RESULT__: { pageCount: number; text: string }
+        __SCRIPT_RESULT__: { pageCount: number; text: string; passes: number; title: string }
       }).__SCRIPT_RESULT__)
       assert.ok(result.pageCount >= 1)
       assert.equal(result.text, "script run 1")
+      assert.equal(result.title, "script run 1")
+      assert.ok(result.passes >= 2)
       assert.deepEqual(apiRequests, [])
     } finally {
       await page.close()

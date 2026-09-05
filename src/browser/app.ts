@@ -20,6 +20,7 @@ const elements = {
   oversize: required<HTMLSelectElement>("#oversize"),
   landscape: required<HTMLInputElement>("#landscape"),
   background: required<HTMLInputElement>("#background"),
+  toc: required<HTMLInputElement>("#toc"),
   engines: required<HTMLElement>("#engine-options"),
   note: required<HTMLElement>("#engine-note"),
   render: required<HTMLButtonElement>("#render"),
@@ -64,6 +65,7 @@ const applyExample = () => {
   elements.margin.value = String(example.marginMm)
   elements.landscape.checked = example.landscape
   elements.background.checked = example.printBackground
+  elements.toc.checked = Boolean(example.toc)
   elements.oversize.value = example.oversizeMode
   updateCounts()
   elements.status.className = ""
@@ -77,7 +79,8 @@ const requestBody = () => ({
   landscape: elements.landscape.checked,
   printBackground: elements.background.checked,
   marginMm: Number(elements.margin.value),
-  oversizeMode: elements.oversize.value as RenderRequest["oversizeMode"]
+  oversizeMode: elements.oversize.value as RenderRequest["oversizeMode"],
+  toc: elements.toc.checked
 }) satisfies RenderRequest
 
 const showReport = (report: RenderReport, elapsed: number) => {
@@ -105,7 +108,8 @@ const render = async () => {
       format: request.format,
       landscape: request.landscape,
       marginMm: request.marginMm,
-      oversizeMode: request.oversizeMode
+      oversizeMode: request.oversizeMode,
+      toc: request.toc
     })
     showReport(result.report, performance.now() - started)
   } catch (error) {
