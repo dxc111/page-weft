@@ -57,6 +57,8 @@ console.log(result.pageCount, result.report)
 
 `source` 支持 HTML 字符串、`Element` 和 `DocumentFragment`。分页 CSS 在内部 iframe 中隔离。结果包含 `pages`、`frame`、`pageCount` 和 `report`；不再需要预览时调用 `view.destroy()` 释放视图。
 
+内嵌样式和请求 CSS 中的媒体类型统一按 `print` 处理，包括 `<style media>`、嵌套 `@media` 和带 `not` 的查询。宽高、分辨率等媒体特性仍由运行环境决定。
+
 连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束，调用方应处理这一取消结果。`pageweft/browser` 是包根入口的显式别名。
 
 ### 脚本与失败处理

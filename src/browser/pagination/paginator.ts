@@ -2,6 +2,7 @@
 import type { RenderRequest } from "../../contract.js"
 import { sanitizeSnapshot } from "../sanitize-snapshot.js"
 import { isLayoutElement, type LayoutElement } from "./layout-element.js"
+import { usePrintMedia } from "./print-media.js"
 import { PageWriter, type PaginationDecision } from "./page-writer.js"
 import {
   createExtensionHost,
@@ -207,6 +208,7 @@ const installStyles = (request: RenderRequest, sourceCss: string, footnoteAreaCs
   sourceStyle.dataset.h2pSourceStyle = ""
   sourceStyle.textContent = sourceCss
   document.head.append(sourceStyle)
+  usePrintMedia(sourceStyle.sheet)
   const geometry = resolvePageGeometry(request, sourceStyle.sheet)
   const { width, height, margins, firstPageMargins } = geometry
   const contentWidth = width - margins.left - margins.right
@@ -305,7 +307,10 @@ ${footnoteAreaCss ? `.h2p-footnotes { ${footnoteAreaCss} }` : ""}
 
 const sourceFrom = (html: string) => {
   const parsed = new DOMParser().parseFromString(html, "text/html")
-  const embeddedCss = [...parsed.querySelectorAll("style")].map((style) => style.textContent ?? "").join("\n")
+  const embeddedCss = [...parsed.querySelectorAll("style")].map((style) => {
+    const css = style.textContent ?? ""
+    return style.media ? `@media ${style.media} { ${css} }` : css
+  }).join("\n")
   sanitizeSnapshot(parsed)
   parsed.querySelectorAll("link, style").forEach((node) => node.remove())
   const source = document.createElement("main")
