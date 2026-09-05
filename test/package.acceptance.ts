@@ -71,21 +71,28 @@ describe("packed npm artifact", () => {
     assert.equal(typeof browserLibrary.PaginatedView, "function")
     assert.equal("BrowserView" in browserLibrary, false)
     assert.equal(typeof nodeLibrary.renderPdf, "function")
+    assert.equal(typeof browserLibrary.TocError, "function")
+    assert.equal(typeof nodeLibrary.TocError, "function")
     assert.equal("startStudioServer" in nodeLibrary, false)
   })
 
   it("runs the packed CLI outside the project and emits a PDF", async () => {
     const input = path.join(directory, "article.html")
     const output = path.join(directory, "article.pdf")
+    const reportPath = path.join(directory, "report.json")
     await writeFile(input, "<!doctype html><h1>packed CLI</h1><p>direct headless export</p>")
     const { stderr } = await execFileAsync(process.execPath, [
       path.join(packageRoot, "dist/cli.js"),
       input,
       "--output", output,
+      "--toc", "--report", reportPath,
       "--executable-path", await chromiumExecutable()
     ], { cwd: directory, encoding: "utf8" })
     const bytes = await readFile(output)
     assert.equal(bytes.subarray(0, 5).toString(), "%PDF-")
-    assert.match(stderr, /完成.*1 页/)
+    assert.match(stderr, /完成.*2 页/)
+    const report = JSON.parse(await readFile(reportPath, "utf8"))
+    assert.equal(report.toc.entries[0].title, "packed CLI")
+    assert.equal(report.toc.entries[0].page, 2)
   })
 })

@@ -53,7 +53,7 @@
     "benchmark:quick": "BENCHMARK_RUNS=1 node scripts/benchmark.mjs",
     "test": "node --import tsx --test test/**/*.test.ts",
     "test:browser": "node --import tsx --test --test-concurrency=1 test/browser-import.acceptance.ts test/complex-pagination.acceptance.ts test/pagination-regression.acceptance.ts test/studio-browser.acceptance.ts test/toc.acceptance.ts",
-    "test:node": "node --import tsx --test --test-concurrency=1 test/node-render.acceptance.ts test/cli.acceptance.ts",
+    "test:node": "node --import tsx --test --test-concurrency=1 test/node-render.acceptance.ts test/cli.acceptance.ts test/toc-pdf.acceptance.ts",
     "test:package": "node --import tsx --test test/package.acceptance.ts",
     "check": "pnpm run typecheck && pnpm test && pnpm run build && pnpm run test:browser && pnpm run test:node && pnpm run test:package && pnpm run build:storybook",
     "prepack": "tsup"
