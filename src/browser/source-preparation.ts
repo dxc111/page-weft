@@ -1,3 +1,5 @@
+import { sanitizeSnapshot } from "./sanitize-snapshot.js"
+
 export type ScriptExecutionOptions = Readonly<{
   enabled?: boolean
   ready?: "load" | "signal"
@@ -25,6 +27,7 @@ export class SourcePreparationError extends Error {
 }
 
 const bridgeSource = (token: string, ready: "load" | "signal", timeoutMs: number) => `(() => {
+  const sanitizeSnapshot = ${sanitizeSnapshot.toString()};
   const token = ${JSON.stringify(token)};
   const readyMode = ${JSON.stringify(ready)};
   const timeoutMs = ${JSON.stringify(timeoutMs)};
@@ -65,16 +68,7 @@ const bridgeSource = (token: string, ready: "load" | "signal", timeoutMs: number
     clearTimeout(timer);
     document.querySelectorAll("*").forEach(refOf);
     const clone = document.cloneNode(true);
-    clone.querySelectorAll("script, iframe, object, embed").forEach(node => node.remove());
-    clone.querySelectorAll("*").forEach(element => {
-      for (const attribute of [...element.attributes]) {
-        if (attribute.name.toLowerCase().startsWith("on")) element.removeAttribute(attribute.name);
-      }
-      for (const name of ["href", "src", "action", "formaction"]) {
-        const value = element.getAttribute(name);
-        if (value && /^\\s*javascript:/i.test(value)) element.removeAttribute(name);
-      }
-    });
+    sanitizeSnapshot(clone);
     const result = {
       token,
       html: "<!doctype html>" + clone.documentElement.outerHTML,

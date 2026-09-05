@@ -1,5 +1,6 @@
 // TypeScript source; bundled for the browser runtime.
 import type { RenderRequest } from "../../contract.js"
+import { sanitizeSnapshot } from "../sanitize-snapshot.js"
 import { PageWriter, type PaginationDecision } from "./page-writer.js"
 import {
   createExtensionHost,
@@ -303,16 +304,8 @@ ${footnoteAreaCss ? `.h2p-footnotes { ${footnoteAreaCss} }` : ""}
 const sourceFrom = (html: string) => {
   const parsed = new DOMParser().parseFromString(html, "text/html")
   const embeddedCss = [...parsed.querySelectorAll("style")].map((style) => style.textContent ?? "").join("\n")
-  parsed.querySelectorAll("script, iframe, object, embed, link").forEach((node) => node.remove())
-  parsed.querySelectorAll("*").forEach((element) => {
-    for (const attribute of [...element.attributes]) {
-      if (attribute.name.toLowerCase().startsWith("on")) element.removeAttribute(attribute.name)
-    }
-    for (const name of ["href", "src", "action", "formaction", "xlink:href"]) {
-      const value = element.getAttribute(name)
-      if (value && /^\s*javascript:/i.test(value)) element.removeAttribute(name)
-    }
-  })
+  sanitizeSnapshot(parsed)
+  parsed.querySelectorAll("link, style").forEach((node) => node.remove())
   const source = document.createElement("main")
   source.className = "h2p-source"
   source.innerHTML = parsed.body.innerHTML

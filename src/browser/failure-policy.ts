@@ -3,6 +3,7 @@ import {
   type PreparationFailure,
   type StableSnapshot
 } from "./source-preparation.js"
+import { sanitizeSnapshot } from "./sanitize-snapshot.js"
 
 export type FallbackFragment = Readonly<{ html: string; css?: string }>
 export type FailureDecision =
@@ -91,6 +92,7 @@ const applyNodeDecision = (document_: Document, failure: PreparationFailure, dec
   if (decision.action !== "replace") throw new FailurePolicyError(`${decision.action} 不能用于 Node Failure`)
   const template = document_.createElement("template")
   template.innerHTML = decision.fragment.html
+  sanitizeSnapshot(template.content)
   node.replaceWith(template.content)
   if (decision.fragment.css) {
     const style = document_.createElement("style")
