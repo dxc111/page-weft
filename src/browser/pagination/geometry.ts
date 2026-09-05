@@ -1,10 +1,11 @@
 // TypeScript source; bundled for the browser runtime.
 import type { PaginationMetrics } from "./metrics.js"
+import type { LayoutElement } from "./layout-element.js"
 
 const epsilon = 0.75
 type GeometryMetrics = Pick<PaginationMetrics, "geometryReads" | "deepVisualScans">
 
-const visibleRects = (root: HTMLElement, deep: boolean, metrics: GeometryMetrics) => {
+const visibleRects = (root: Element, deep: boolean, metrics: GeometryMetrics) => {
   const marked = deep ? [...root.querySelectorAll<HTMLElement>("[data-h2p-visual]")] : []
   const elements = [root, ...marked]
   metrics.geometryReads += elements.length
@@ -19,7 +20,7 @@ const visibleRects = (root: HTMLElement, deep: boolean, metrics: GeometryMetrics
 }
 
 export const visualBounds = (
-  root: HTMLElement,
+  root: Element,
   deep = true,
   metrics: GeometryMetrics = { geometryReads: 0, deepVisualScans: 0 }
 ) => {
@@ -37,7 +38,7 @@ export const visualBounds = (
 
 export const fitsPage = (
   content: HTMLElement,
-  candidate: HTMLElement,
+  candidate: Element,
   deep: boolean,
   metrics: PaginationMetrics
 ) => {
@@ -53,14 +54,14 @@ export const fitsPage = (
     && bounds.right <= page.right + epsilon
 }
 
-export const createsVisualTransform = (source: HTMLElement) => {
+export const createsVisualTransform = (source: Element) => {
   const style = getComputedStyle(source)
   return style.transform !== "none"
 }
 
 export const wrapTransformed = (
-  source: HTMLElement,
-  clone: HTMLElement,
+  source: LayoutElement,
+  clone: LayoutElement,
   metrics: PaginationMetrics
 ) => {
   if (!createsVisualTransform(source)) return { node: clone, finalize() {} }
@@ -85,7 +86,7 @@ export const wrapTransformed = (
 }
 
 export const scaleInto = (
-  node: HTMLElement,
+  node: LayoutElement,
   target: HTMLElement,
   pageContent: HTMLElement = target,
   metrics: PaginationMetrics

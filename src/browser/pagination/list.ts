@@ -8,10 +8,10 @@ const integerAttribute = (element: Element, name: string) => {
   return Number.isFinite(value) ? value : undefined
 }
 
-const owningItem = (list: HTMLElement, leaf: HTMLElement) => {
-  let current: HTMLElement | null = leaf
+const owningItem = (list: HTMLElement, leaf: Element) => {
+  let current: Element | null = leaf
   while (current && current.parentElement !== list) current = current.parentElement
-  return current?.tagName === "LI" ? current : undefined
+  return current instanceof HTMLLIElement ? current : undefined
 }
 
 export const orderedListOrdinal = (list: HTMLOListElement, item: HTMLElement) => {
@@ -31,7 +31,7 @@ export const orderedListOrdinal = (list: HTMLOListElement, item: HTMLElement) =>
 export const decorateListContainer = (
   source: HTMLElement,
   clone: HTMLElement,
-  leaf: HTMLElement,
+  leaf: Element,
   continued: boolean
 ) => {
   if (source.tagName === "OL") {

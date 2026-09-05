@@ -1,6 +1,7 @@
 // TypeScript source; bundled for the browser runtime.
 import type { RenderRequest } from "../../contract.js"
 import { sanitizeSnapshot } from "../sanitize-snapshot.js"
+import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 import { PageWriter, type PaginationDecision } from "./page-writer.js"
 import {
   createExtensionHost,
@@ -33,14 +34,14 @@ type ElementStyle = Readonly<{
 }>
 
 type Snapshot = Readonly<{
-  styleOf: (element: HTMLElement) => ElementStyle
-  needsVisualScan: (element: HTMLElement) => boolean
-  refOf: (element: HTMLElement) => string
+  styleOf: (element: LayoutElement) => ElementStyle
+  needsVisualScan: (element: LayoutElement) => boolean
+  refOf: (element: LayoutElement) => string
 }>
 
 type LayoutIterator = Generator<void, boolean, void>
 type PaginationTask = Readonly<{
-  source?: HTMLElement
+  source?: LayoutElement
   path?: ReadonlyArray<HTMLElement>
   iterator?: LayoutIterator
   breakAfter?: string | undefined
@@ -65,22 +66,23 @@ const atomicTags = new Set(["IMG", "SVG", "CANVAS", "VIDEO", "IFRAME", "PRE"])
 
 const hasBlockChildren = (element: HTMLElement, styleOf: Snapshot["styleOf"]) =>
   [...element.children].some((child) => {
-  if (!(child instanceof HTMLElement)) return false
+  if (!isLayoutElement(child)) return false
   const display = styleOf(child).display
   return ["block", "table", "list-item", "flow-root"].includes(display)
 })
 
 const canSplitContainer = (
-  element: HTMLElement,
+  element: LayoutElement,
   style: ElementStyle,
   styleOf: Snapshot["styleOf"]
-) => {
+): element is HTMLElement => {
+  if (!(element instanceof HTMLElement)) return false
   if (avoidBreak(style.breakInside) || atomicTags.has(element.tagName)) return false
   if (["flex", "inline-flex", "grid", "inline-grid"].includes(style.display)) return false
   return hasBlockChildren(element, styleOf)
 }
 
-const fitsAnEmptyPage = (source: HTMLElement, writer: PageWriter) => {
+const fitsAnEmptyPage = (source: LayoutElement, writer: PageWriter) => {
   writer.metrics.geometryReads += 2
   const sourceRect = source.getBoundingClientRect()
   const pageRect = writer.content.getBoundingClientRect()
@@ -94,14 +96,14 @@ const childTasks = (
 ): PaginationTask[] => {
   const childPath = [...path, source]
   const tasks: PaginationTask[] = [...source.children]
-    .filter((child): child is HTMLElement => child instanceof HTMLElement)
+    .filter(isLayoutElement)
     .map((child) => ({ source: child, path: childPath }))
   if (breakAfter) tasks.push({ breakAfter: "page" })
   return tasks
 }
 
 const placeElement = (
-  source: HTMLElement,
+  source: LayoutElement,
   writer: PageWriter,
   snapshot: Snapshot,
   path: ReadonlyArray<HTMLElement> = []
@@ -115,7 +117,7 @@ const placeElement = (
     return childTasks(source, path, forcedBreak(style.breakAfter))
   }
 
-  const clone = source.cloneNode(true) as HTMLElement
+  const clone = source.cloneNode(true) as LayoutElement
   if (writer.tryPlace(source, clone, path)) {
     if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
     return
@@ -123,9 +125,9 @@ const placeElement = (
 
   if (writer.hasBlockFootnote(source)) {
     if (writer.items > 0) writer.nextPage()
-    const block = source.cloneNode(true) as HTMLElement
+    const block = source.cloneNode(true) as LayoutElement
     if (!writer.tryPlace(source, block, path)) {
-      writer.forcePlace(source, source.cloneNode(true) as HTMLElement, path, "footnote-policy block")
+      writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path, "footnote-policy block")
     }
     if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
     return
@@ -141,7 +143,7 @@ const placeElement = (
 
   if (!writer.hasLineFootnote(source) && writer.items > 0 && fitsAnEmptyPage(source, writer)) {
     writer.nextPage()
-    const fresh = source.cloneNode(true) as HTMLElement
+    const fresh = source.cloneNode(true) as LayoutElement
     if (writer.tryPlace(source, fresh, path)) {
       if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
       return
@@ -152,7 +154,7 @@ const placeElement = (
     return childTasks(source, path, forcedBreak(style.breakAfter))
   }
 
-  if (canSplitText(source)) {
+  if (source instanceof HTMLElement && canSplitText(source)) {
     return [{
       source,
       iterator: textPaginationSteps(source, writer, path, style),
@@ -161,16 +163,16 @@ const placeElement = (
   }
 
   if (writer.items > 0) writer.nextPage()
-  writer.forcePlace(source, source.cloneNode(true) as HTMLElement, path)
+  writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path)
   if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
 }
 
 const indexSnapshot = (source: HTMLElement): Snapshot => {
-  const styles = new WeakMap<HTMLElement, ElementStyle>()
-  const visual = new WeakMap<HTMLElement, boolean>()
-  const refs = new WeakMap<HTMLElement, string>()
+  const styles = new WeakMap<LayoutElement, ElementStyle>()
+  const visual = new WeakMap<LayoutElement, boolean>()
+  const refs = new WeakMap<LayoutElement, string>()
   let nextRef = 1
-  const visit = (element: HTMLElement): boolean => {
+  const visit = (element: LayoutElement): boolean => {
     refs.set(element, `source-${nextRef++}`)
     const computed = getComputedStyle(element)
     const style = Object.freeze({
@@ -187,7 +189,7 @@ const indexSnapshot = (source: HTMLElement): Snapshot => {
     let needsScan = style.transform !== "none"
     if (needsScan) element.dataset.h2pVisual = ""
     for (const child of element.children) {
-      if (child instanceof HTMLElement) needsScan = visit(child) || needsScan
+      if (isLayoutElement(child)) needsScan = visit(child) || needsScan
     }
     visual.set(element, needsScan)
     return needsScan
@@ -321,6 +323,7 @@ const sourceFrom = (html: string) => {
 
 const preserveAnonymousText = (root: HTMLElement) => {
   for (const element of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
+    if (!(element instanceof HTMLElement)) continue
     if (!hasBlockChildren(element, (child) => getComputedStyle(child))) continue
     for (const node of [...element.childNodes]) {
       if (!(node instanceof Text) || node.data.length === 0) continue
@@ -398,7 +401,7 @@ export const paginate = async (
   })
   await measure(metrics, "layoutMs", async () => {
     const tasks: PaginationTask[] = [...source.children]
-      .filter((child): child is HTMLElement => child instanceof HTMLElement)
+      .filter(isLayoutElement)
       .map((child) => ({ source: child, path: [] }))
     const run = new LayoutRun<PaginationTask>(
       tasks,

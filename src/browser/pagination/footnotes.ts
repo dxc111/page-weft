@@ -1,4 +1,5 @@
 // TypeScript source; bundled for the browser runtime.
+import type { LayoutElement } from "./layout-element.js"
 import {
   createFootnoteFlow,
   createFootnoteStage,
@@ -17,7 +18,7 @@ const blockDisplays = new Set(["block", "flow-root", "list-item", "table-cell", 
 
 type Fits = () => boolean
 type RegistryStage = Readonly<{
-  sync: (fragment: HTMLElement) => void
+  sync: (fragment: LayoutElement) => void
   allowsCommit: () => boolean
   commit: () => { ids: string[]; continuations: FootnoteContinuation[] }
   dispose: () => void
@@ -92,7 +93,7 @@ export class FootnoteRegistry {
     return this.records.size
   }
 
-  idsFrom(fragment: HTMLElement): string[] {
+  idsFrom(fragment: LayoutElement): string[] {
     const calls = [
       ...(fragment.matches?.("[data-h2p-footnote-ref]") ? [fragment] : []),
       ...fragment.querySelectorAll<HTMLElement>("[data-h2p-footnote-ref]")
@@ -102,11 +103,11 @@ export class FootnoteRegistry {
       .filter((id): id is string => Boolean(id)))]
   }
 
-  hasBlockPolicy(source: HTMLElement) {
+  hasBlockPolicy(source: Element) {
     return source.hasAttribute("data-h2p-footnote-policy-block")
   }
 
-  hasLinePolicy(source: HTMLElement) {
+  hasLinePolicy(source: Element) {
     return source.matches?.('[data-h2p-footnote-policy="line"]')
       || source.querySelector('[data-h2p-footnote-policy="line"]') !== null
   }
@@ -133,14 +134,14 @@ export class FootnoteRegistry {
     container: HTMLElement,
     started: Set<string>,
     fits: Fits,
-    fragment: HTMLElement
+    fragment: LayoutElement
   ): RegistryStage {
     if (this.records.size === 0) return emptyStage()
     const stage = createFootnoteStage({ records: this.records, container, started, fits })
     stage.sync(this.idsFrom(fragment))
     return {
       ...stage,
-      sync: (nextFragment: HTMLElement) => stage.sync(this.idsFrom(nextFragment))
+      sync: (nextFragment: LayoutElement) => stage.sync(this.idsFrom(nextFragment))
     }
   }
 

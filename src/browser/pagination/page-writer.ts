@@ -5,6 +5,7 @@ import { type FootnoteRegistry } from "./footnotes.js"
 import { fitsPage, scaleInto, wrapTransformed } from "./geometry.js"
 import { decorateListContainer } from "./list.js"
 import type { PaginationMetrics } from "./metrics.js"
+import type { LayoutElement } from "./layout-element.js"
 
 export type PaginationDecision = Readonly<Record<string, unknown> & {
   code: string
@@ -19,9 +20,9 @@ type PageWriterOptions = Readonly<{
   warnings: string[]
   decisions: PaginationDecision[]
   metrics: PaginationMetrics
-  needsVisualScan: (source: HTMLElement) => boolean
-  refOf: (source: HTMLElement) => string
-  decorationOf: (source: HTMLElement) => string
+  needsVisualScan: (source: LayoutElement) => boolean
+  refOf: (source: LayoutElement) => string
+  decorationOf: (source: LayoutElement) => string
   limits: Readonly<{ maxPages: number; maxOperations: number; maxLayoutMs: number }>
   footnotes: FootnoteRegistry
 }>
@@ -35,9 +36,9 @@ export class PageWriter {
   readonly warnings: string[]
   readonly decisions: PaginationDecision[]
   readonly metrics: PaginationMetrics
-  readonly needsVisualScan: (source: HTMLElement) => boolean
-  readonly refOf: (source: HTMLElement) => string
-  readonly decorationOf: (source: HTMLElement) => string
+  readonly needsVisualScan: (source: LayoutElement) => boolean
+  readonly refOf: (source: LayoutElement) => string
+  readonly decorationOf: (source: LayoutElement) => string
   readonly limits: PageWriterOptions["limits"]
   readonly footnotes: FootnoteRegistry
   readonly serializedPages: string[]
@@ -138,7 +139,7 @@ export class PageWriter {
     this.pendingBreak = value
   }
 
-  beginElement(breakBefore: string | undefined, source: HTMLElement) {
+  beginElement(breakBefore: string | undefined, source: LayoutElement) {
     const value = breakBefore ?? this.pendingBreak
     this.pendingBreak = undefined
     if (!value) return
@@ -163,7 +164,7 @@ export class PageWriter {
     }
   }
 
-  target(path: ReadonlyArray<HTMLElement>, leaf: HTMLElement) {
+  target(path: ReadonlyArray<HTMLElement>, leaf: LayoutElement) {
     let parent = this.content
     const created: PathClone[] = []
     for (const source of path) {
@@ -196,7 +197,7 @@ export class PageWriter {
     path.forEach((source) => this.committedSources.add(source))
   }
 
-  startFootnoteStage(fragment: HTMLElement) {
+  startFootnoteStage(fragment: LayoutElement) {
     return this.footnotes.startStage(
       this.footnoteArea,
       this.placedFootnotes,
@@ -205,7 +206,7 @@ export class PageWriter {
     )
   }
 
-  commitFootnotes(stage: FootnoteStage, source: HTMLElement) {
+  commitFootnotes(stage: FootnoteStage, source: LayoutElement) {
     const result = stage.commit()
     this.pendingFootnotes.push(...result.continuations)
     for (const id of result.ids) {
@@ -226,11 +227,11 @@ export class PageWriter {
     return pageFits && areaFits
   }
 
-  hasBlockFootnote(source: HTMLElement) {
+  hasBlockFootnote(source: LayoutElement) {
     return this.footnotes.hasBlockPolicy(source)
   }
 
-  hasLineFootnote(source: HTMLElement) {
+  hasLineFootnote(source: LayoutElement) {
     return this.footnotes.hasLinePolicy(source)
   }
 
@@ -238,13 +239,13 @@ export class PageWriter {
     return this.footnotes.linePolicyOffsets(source)
   }
 
-  fitsCurrent(source: HTMLElement, node: HTMLElement) {
+  fitsCurrent(source: LayoutElement, node: LayoutElement) {
     const bodyFits = fitsPage(this.content, node, this.needsVisualScan(source), this.metrics)
     this.metrics.geometryReads += 1
     return bodyFits && this.pageContent.scrollHeight <= this.pageContent.clientHeight + 0.75
   }
 
-  tryPlace(source: HTMLElement, clone: HTMLElement, path: ReadonlyArray<HTMLElement> = []) {
+  tryPlace(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     clone.dataset.h2pSourceRef = this.refOf(source)
     const targetPath = this.target(path, source)
     const target = targetPath.parent
@@ -265,14 +266,14 @@ export class PageWriter {
     return false
   }
 
-  canFit(source: HTMLElement, clone: HTMLElement, path: ReadonlyArray<HTMLElement> = []) {
+  canFit(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     const trial = this.startTrial(source, clone, path)
     const fits = trial.fits()
     trial.dispose()
     return fits
   }
 
-  startTrial(source: HTMLElement, clone: HTMLElement, path: ReadonlyArray<HTMLElement> = []) {
+  startTrial(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     clone.dataset.h2pSourceRef = this.refOf(source)
     const targetPath = this.target(path, source)
     const target = targetPath.parent
@@ -306,8 +307,8 @@ export class PageWriter {
   }
 
   forcePlace(
-    source: HTMLElement,
-    clone: HTMLElement,
+    source: LayoutElement,
+    clone: LayoutElement,
     path: ReadonlyArray<HTMLElement> = [],
     label = source.tagName.toLowerCase()
   ) {
