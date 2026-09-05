@@ -171,7 +171,7 @@ export class PageWriter {
       let clone = this.pathClones.get(source)
       if (!clone) {
         clone = source.cloneNode(false) as HTMLElement
-        if (this.serializedPages.length > 0) clone.removeAttribute("id")
+        if (this.committedSources.has(source)) clone.removeAttribute("id")
         clone.dataset.h2pContainerFragment = this.committedSources.has(source) ? "continuation" : "start"
         clone.dataset.h2pDecoration = this.decorationOf(source)
         clone.dataset.h2pSourceRef = this.refOf(source)
