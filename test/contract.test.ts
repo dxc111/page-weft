@@ -32,4 +32,14 @@ describe("render request contract", () => {
 
     assert.equal(Exit.isFailure(result), true)
   })
+
+  it("accepts TOC options and rejects unbounded pagination passes", async () => {
+    const toc = { selector: "h1,h2", container: "#contents", title: "Contents", maxPasses: 4 }
+    const result = await Effect.runPromise(decodeRenderRequest({ ...exampleRequest, toc }))
+    assert.deepEqual(result.toc, toc)
+    for (const maxPasses of [0, 21, 1.5]) {
+      const result = await Effect.runPromiseExit(decodeRenderRequest({ ...exampleRequest, toc: { maxPasses } }))
+      assert.equal(Exit.isFailure(result), true)
+    }
+  })
 })
