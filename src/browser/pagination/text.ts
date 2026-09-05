@@ -253,7 +253,15 @@ export function* textPaginationSteps(
       writer.nextPage()
       continue
     }
-    if (endIndex <= startIndex) endIndex = startIndex + 1
+    if (endIndex <= startIndex) {
+      // No grapheme fits an empty page (for example, a fixed-height text box).
+      // Apply the oversize policy once, rather than scaling one character per page.
+      const remaining = startIndex === 0 ? source.cloneNode(true) as HTMLElement
+        : fragment(source, map, map.boundaries[startIndex]!, map.total)
+      writer.forcePlace(source, remaining, path)
+      yield
+      return true
+    }
 
     const piece = fragment(source, map, map.boundaries[startIndex]!, map.boundaries[endIndex]!)
     if (!writer.tryPlace(source, piece, path)) {

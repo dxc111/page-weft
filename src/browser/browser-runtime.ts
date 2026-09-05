@@ -21,7 +21,9 @@ body { padding: 24px !important; }
   padding: ${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm !important;
   box-shadow: 0 2px 16px rgb(23 32 51 / 16%) !important;
 }
-${firstPageMargins ? `.h2p-page:first-child {
+${firstPageMargins ? `.h2p-page[data-page-number="1"] {
+  width: ${width}mm !important;
+  height: ${height}mm !important;
   padding: ${firstPageMargins.top}mm ${firstPageMargins.right}mm ${firstPageMargins.bottom}mm ${firstPageMargins.left}mm !important;
 }` : ""}
 @media (max-width: 720px) { body { padding: 12px !important; } .h2p-output { gap: 12px !important; } }

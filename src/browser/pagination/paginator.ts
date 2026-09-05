@@ -240,7 +240,7 @@ html, body { margin: 0 !important; padding: 0 !important; background: white !imp
   background: white !important; break-after: auto !important;
   contain: layout style paint !important;
 }
-${firstPageMargins ? `.h2p-page:first-child {
+${firstPageMargins ? `.h2p-page[data-page-number="1"] {
   width: ${firstContentWidth}mm !important; height: ${firstContentHeight}mm !important;
 }` : ""}
 .h2p-page-complete { break-after: page !important; }
