@@ -1,29 +1,7 @@
 import { defineConfig } from "tsup"
-import { build as bundle, type Plugin } from "esbuild"
+import { runtimeSourcePlugin } from "./build/browser-runtime.js"
 import { copyFile, mkdir } from "node:fs/promises"
 import path from "node:path"
-
-const runtimeSourcePath = path.resolve("src/browser/runtime-source.ts")
-const runtimeSourcePlugin: Plugin = {
-  name: "embedded-browser-runtime",
-  setup(build) {
-    build.onLoad({ filter: /runtime-source\.ts$/ }, async ({ path: loadedPath }) => {
-      if (path.resolve(loadedPath) !== runtimeSourcePath) return undefined
-      const result = await bundle({
-        entryPoints: [path.resolve("src/browser/browser-runtime.ts")],
-        bundle: true,
-        format: "esm",
-        platform: "browser",
-        target: "chrome120",
-        minify: true,
-        write: false
-      })
-      const source = result.outputFiles[0]?.text
-      if (!source) throw new Error("浏览器运行时构建未产生输出")
-      return { contents: `export default ${JSON.stringify(source)}`, loader: "js" }
-    })
-  }
-}
 
 const copyStudioAssets = async () => {
   await mkdir("dist/public", { recursive: true })
@@ -52,12 +30,14 @@ export default defineConfig([
     },
     format: ["esm"],
     platform: "browser",
+    noExternal: ["effect"],
+    minify: true,
     target: "chrome120",
     dts: true,
     sourcemap: true,
     splitting: false,
     clean: false,
-    esbuildPlugins: [runtimeSourcePlugin]
+    esbuildPlugins: [runtimeSourcePlugin()]
   },
   {
     entry: {
@@ -66,6 +46,8 @@ export default defineConfig([
     },
     format: ["esm"],
     platform: "browser",
+    noExternal: ["effect"],
+    minify: true,
     target: "chrome120",
     outDir: "dist/public",
     dts: false,
@@ -73,6 +55,6 @@ export default defineConfig([
     splitting: false,
     clean: false,
     onSuccess: copyStudioAssets,
-    esbuildPlugins: [runtimeSourcePlugin]
+    esbuildPlugins: [runtimeSourcePlugin()]
   }
 ])
