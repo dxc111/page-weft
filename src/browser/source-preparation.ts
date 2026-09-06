@@ -1,4 +1,6 @@
 import { sanitizeSnapshot } from "./sanitize-snapshot.js"
+import { abortable } from "../render-task.js"
+import { PageweftError } from "../errors.js"
 
 export type ScriptExecutionOptions = Readonly<{
   enabled?: boolean
@@ -19,9 +21,9 @@ export type StableSnapshot = Readonly<{
   failures: ReadonlyArray<PreparationFailure>
 }>
 
-export class SourcePreparationError extends Error {
+export class SourcePreparationError extends PageweftError {
   constructor(readonly failures: ReadonlyArray<PreparationFailure>) {
-    super(failures.map((failure) => failure.message).join("；") || "输入脚本准备失败")
+    super("PREPARATION_FAILED", "prepare", failures.map((failure) => failure.message).join("；") || "输入脚本准备失败")
     this.name = "SourcePreparationError"
   }
 }
@@ -112,8 +114,10 @@ export const preparationDocument = (
 
 export const prepareSourceHtml = async (
   html: string,
-  options: ScriptExecutionOptions | undefined
+  options: ScriptExecutionOptions | undefined,
+  signal?: AbortSignal
 ): Promise<StableSnapshot> => {
+  signal?.throwIfAborted()
   if (!options?.enabled) return { html, failures: [] }
   const token = crypto.randomUUID()
   const frame = document.createElement("iframe")
@@ -121,8 +125,9 @@ export const prepareSourceHtml = async (
   frame.sandbox.add("allow-scripts")
   const timeoutMs = options.timeoutMs ?? 5_000
   let receive: ((event: MessageEvent) => void) | undefined
+  let timeout: number | undefined
   const result = new Promise<StableSnapshot>((resolve, reject) => {
-    const timeout = window.setTimeout(() => reject(new SourcePreparationError([{
+    timeout = window.setTimeout(() => reject(new SourcePreparationError([{
       code: "SCRIPT_TIMEOUT",
       phase: "script",
       message: `脚本准备超过 ${timeoutMs} ms，隔离页面未返回 Stable Snapshot`
@@ -143,8 +148,9 @@ export const prepareSourceHtml = async (
   frame.srcdoc = preparationDocument(html, token, options)
   document.body.append(frame)
   try {
-    return await result
+    return await (signal ? abortable(signal, () => result) : result)
   } finally {
+    window.clearTimeout(timeout)
     if (receive) window.removeEventListener("message", receive)
     frame.remove()
   }
