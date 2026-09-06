@@ -1,8 +1,8 @@
 # Pageweft
 
-**把 HTML 排成可预览、可导出的分页文档。**
+**HTML 文档排版、浏览器预览与 PDF 导出。**
 
-Pageweft 是一个本地优先的 TypeScript 工具，提供浏览器分页预览、Node PDF 接口和命令行导出，适合文章、报告及图文混排文档。名称由 Page（页面）与 Weft（纬线）组成，表达把文本、图片、表格和脚注组织成页面。
+Pageweft 是一个本地优先的 TypeScript 工具，将 HTML 与 CSS 组织成可阅读、可打印的文档，提供浏览器预览、Node PDF 接口和命令行导出，适合文章、书籍、技术参考与商务文档。名称由 Page（页面）与 Weft（纬线）组成，表达把文本、图片、表格和脚注组织成页面。
 
 分页内核独立实现，使用 Chromium 的布局能力完成测量与分页，不依赖第三方分页库。浏览器和 Node 共享分页逻辑；PDF 由 Chromium 原生打印生成。项目采用 [MIT 许可证](LICENSE)。
 
@@ -11,18 +11,28 @@ Pageweft 是一个本地优先的 TypeScript 工具，提供浏览器分页预�
 | 在 Web 应用中嵌入分页预览 | `pageweft` 或 `pageweft/browser` | 分页 DOM、页数和诊断报告 |
 | 在 Node 中生成 PDF | `pageweft/node` | PDF 字节和诊断报告 |
 | 从文件或 stdin 导出 | `pageweft` CLI | PDF 文件或 stdout，可选 JSON 报告 |
-| 交互试排 HTML/CSS | Pageweft Studio | 浏览器内分页预览 |
+| 交互试排 HTML/CSS 或公开网页 | 在线体验 | 浏览器内文档预览 |
 
 ## 快速开始
 
-需要 Node.js 20+、pnpm 10，以及本机 Chrome/Chromium 120+。浏览器预览同样要求 Chromium 120+。Node 通过 `puppeteer-core` 使用已有浏览器，安装时不会下载浏览器。
-
-当前 npm 包尚未发布，可从源码运行：
+想先体验再接入，有源码仓库访问权限时可运行交互文档站：
 
 ```bash
-git clone https://github.com/dxc111/html2pdf.git
-cd html2pdf
+git clone https://github.com/dxc111/page-weft.git
+cd page-weft
 pnpm install
+pnpm dev
+```
+
+打开 [在线体验](http://127.0.0.1:6006/#/playground)：阅读《荷塘月色》、英文《爱丽丝梦游仙境》节选、HTTP 状态码参考、带词语注释的《兰亭集序》，或修改一份商务报价单（演示数据）。编辑 HTML/CSS 或导入公开网址，生成文档预览，再复制或下载浏览器／Node 接入代码。[示例来源与参考站点](docs/example-sources.md)有完整记录。
+
+文档站还包含完整浏览器 API、Node/CLI、错误诊断、目录和脚本说明。构建可发布版本使用 `pnpm run build:docs`，独立产物 `docs/dist/` 包含文档、网址加载服务和同版本的 `public/downloads/pageweft.tgz`，访问者可下载后在自己的项目中安装。`pnpm run test:docs` 验证静态站及下载包的实际用法。
+
+需要 Node.js 20+、pnpm 10，以及本机 Chrome/Chromium 120+。浏览器预览同样要求 Chromium 120+。Node 通过 `puppeteer-core` 使用已有浏览器，安装时不会下载浏览器。
+
+当前 npm 包尚未发布。在上述源码目录的新终端中运行 CLI：
+
+```bash
 pnpm run build
 printf '<h1>Hello, Pageweft</h1>' | node dist/cli.js - --base-dir . --output hello.pdf
 ```
@@ -44,12 +54,7 @@ import { PaginatedView } from "pageweft"
 
 const view = new PaginatedView(document.querySelector("#preview")!)
 const result = await view.render({
-  source: "<article><h1>Hello, Pageweft</h1><p>从 HTML 开始分页。</p></article>",
-  css: "article { font: 16px/1.7 serif }",
-  format: "A4",
-  landscape: false,
-  marginMm: 14,
-  oversizeMode: "scale"
+  source: "<article><h1>Hello, Pageweft</h1><p>从 HTML 开始分页。</p></article>"
 })
 
 console.log(result.pageCount, result.report)
@@ -57,9 +62,25 @@ console.log(result.pageCount, result.report)
 
 `source` 支持 HTML 字符串、`Element` 和 `DocumentFragment`。分页 CSS 在内部 iframe 中隔离。结果包含 `pages`、`frame`、`pageCount` 和 `report`；不再需要预览时调用 `view.destroy()` 释放视图。
 
+只需提供内容；默认使用空 CSS、A4 纵向、14 mm 页边距和 `oversizeMode: "scale"`。Node 默认打印背景。显式传入非法纸张、页边距或未知字段会得到 `InputError`，其中 `issues` 给出输入字段位置。
+
 内嵌样式和请求 CSS 中的媒体类型统一按 `print` 处理，包括 `<style media>`、嵌套 `@media` 和带 `not` 的查询。宽高、分辨率等媒体特性仍由运行环境决定。
 
-连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束，调用方应处理这一取消结果。`pageweft/browser` 是包根入口的显式别名。
+连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束，调用方应处理这一取消结果。新结果完成前保留上一份成功预览；失败或取消不会清空它。返回的 DOM 在下一次成功替换或 `destroy()` 前有效。`pageweft/browser` 是包根入口的显式别名。
+
+两端在第二个参数接受 `signal`、`timeoutMs`、`scripts`、`failurePolicy` 和 `failurePolicyTimeoutMs`。总超时默认 30 秒，从调用入口计时，覆盖输入准备、分页、目录重排，以及 Node 的浏览器启动与 PDF 导出：
+
+```ts
+const controller = new AbortController()
+const pending = view.render({ source: html }, {
+  signal: controller.signal,
+  timeoutMs: 30_000
+})
+controller.abort("内容已更新")
+await pending // 抛出 RenderAbortedError；cause 保留取消原因
+```
+
+`destroy()` 会取消正在进行的任务并移除视图，可以重复调用。取消会停止等待和回收渲染资源；宿主 Failure Policy 已启动的异步工作仍由宿主自行管理。
 
 ### 目录、页内导航与 PDF 书签
 
@@ -91,11 +112,8 @@ toc: {
 ```ts
 const result = await view.render({
   source: html,
-  css,
-  format: "A4",
-  landscape: false,
-  marginMm: 14,
-  oversizeMode: "scale",
+  css
+}, {
   scripts: { enabled: true, ready: "signal", timeoutMs: 5_000 },
   failurePolicy: failure => {
     if (failure.code === "RESOURCE_ERROR" && failure.sourceRef) {
@@ -110,7 +128,11 @@ const result = await view.render({
 })
 ```
 
-`ready: "signal"` 要求输入脚本派发 `html2pdf:ready` 事件。输入脚本只在 sandbox iframe 中执行一次，随后生成移除脚本、事件属性及可执行 URL 的 Stable Snapshot，再交给分页内核。Failure Policy 支持 `abort`、`continue`、`keep`、`skip` 和带声明式 HTML/CSS 的 `replace`；fallback 不会再次执行脚本或递归触发策略。
+`ready: "signal"` 要求输入脚本派发 `html2pdf:ready` 事件。输入脚本在浏览器端的 sandbox iframe 或 Node 端的独立准备页面中执行一次，随后生成移除脚本、事件属性及可执行 URL 的 Stable Snapshot，再交给分页内核。Failure Policy 支持 `abort`、`continue`、`keep`、`skip` 和带声明式 HTML/CSS 的 `replace`；fallback 不会再次执行脚本或递归触发策略。
+
+浏览器请求中的旧 `scripts`、`failurePolicy`、`failurePolicyTimeoutMs` 字段仍可使用，类型声明已标记为 deprecated。同一选项同时出现在请求与第二参数时会报输入错误；迁移时将旧字段移到第二参数即可。
+
+公开错误继承 `PageweftError`，提供 `code`、`phase`、`message` 和可选 `cause`。输入、准备、策略、取消和超时分别使用 `INPUT_INVALID`、`PREPARATION_FAILED`、`POLICY_FAILED`、`RENDER_ABORTED`、`RENDER_TIMEOUT`；被新预览取代使用 `RENDER_SUPERSEDED`。现有 `SourcePreparationError`、`FailurePolicyError`、`TocError` 和 `HeadlessRenderTimeoutError` 类继续保留。
 
 ## Node PDF 接口
 
@@ -121,21 +143,18 @@ import { writeFile } from "node:fs/promises"
 import { renderPdf } from "pageweft/node"
 
 const output = await renderPdf({
-  html: "<article><h1>Hello</h1></article>",
-  css: "h1 { color: navy }",
-  format: "A4",
-  landscape: false,
-  printBackground: true,
-  marginMm: 14,
-  oversizeMode: "scale"
+  html: "<article><h1>Hello</h1></article>"
 }, {
-  baseDirectory: process.cwd(),
-  executablePath: process.env.CHROMIUM_EXECUTABLE_PATH
+  baseDirectory: process.cwd()
 })
 
 await writeFile("article.pdf", output.bytes)
 console.log(output.report)
+console.log(output.report.diagnostics.pageOverflow.count)
+console.log(output.report.diagnostics.performance.operations)
 ```
+
+浏览器和 Node 共享并导出 `PaginationReport`、`PaginationDiagnostics`、`PaginationPerformance` 和 `PageGeometry` 类型。运行时报告会经过结构校验，无效数据抛出 `REPORT_INVALID`；不会被降级为成功的空报告。
 
 Node 与浏览器入口共享输入快照、Failure Policy 和分页语义；最终像素仍可能因 Chromium 版本、字体和宿主资源不同而变化。Node 默认阻止远程 HTTP(S) 子资源；相对资源只可读取 `baseDirectory` 内文件。需要远程资源时，在第二个参数中设置 `allowRemoteResources: true`；`scripts`、`failurePolicy`、`timeoutMs` 和 `signal` 也通过第二个参数传入。
 
@@ -165,14 +184,20 @@ cat article.html | npx --no-install pageweft - --base-dir . --output article.pdf
 
 CLI 默认拒绝覆盖文件。退出码 `1` 表示参数/输入错误，`2` 表示输入准备或 Failure Policy 失败，`3` 表示浏览器启动或 PDF 导出失败。PDF 可写到 stdout；进度和错误始终写 stderr。
 
-## 静态 Studio 与 Storybook
+## 开发者文档与在线体验
 
-构建后的 `dist/public/` 是 Pageweft Studio，可将该目录作为站点根目录交给静态文件服务器托管。它支持编辑 HTML/CSS、调整纸张与页边距、勾选“生成目录”并查看分页 DOM。Storybook 提供接口文档和分页样稿，包括自动目录与作者目录，默认开发地址为 `http://localhost:6006`：
+站点代码位于 `docs/`，是独立 pnpm 工作区包。它支持 HTML 编辑、公开网址导入、文档排版预览、结构化报告与可复制的浏览器 / Node 接入代码。站点默认进入在线体验，开发者文档入口暂时隐藏。
 
 ```bash
-pnpm storybook
-pnpm run build:storybook
+pnpm --dir docs dev
+pnpm --dir docs build
+pnpm --dir docs start
+pnpm run test:docs
 ```
+
+默认开发地址为 `http://127.0.0.1:6006/`。将 `docs/dist/` 独立复制到服务器后执行 `HOST=0.0.0.0 PORT=8080 node server.mjs`，无需 node_modules。只托管 `public/` 可以体验 HTML；网址模式需要 Node 服务。详细部署方式见 [docs/README.md](docs/README.md)。
+
+SDK 原有 `dist/public/` Studio 仍作为包内最小浏览器入口保留。
 
 ## 本地开发与验证
 
@@ -184,10 +209,13 @@ pnpm run build
 pnpm run test:browser
 pnpm run test:node
 pnpm run test:package
-pnpm run build:storybook
+pnpm run build:docs
+pnpm run test:docs
 ```
 
-`pnpm check` 串行执行以上验证。测试覆盖分页内核、浏览器预览、脚本快照、Failure Policy、Node PDF、CLI 和打包后使用。生产源码位于 `src/`，`dist/` 由 tsup 生成；打包包含 `dist/`、包清单、README 和许可证。
+`pnpm check` 串行执行以上 SDK 与文档验证。测试覆盖分页内核、浏览器预览、脚本快照、Failure Policy、Node PDF、CLI 和打包后使用。包验收会在临时消费者目录独立安装 tarball 及依赖，按包名导入并检查声明、执行已安装 CLI；需要 npm registry 可达。浏览器验收包含取消的多个阶段、失败保留旧预览和 Vite 内核依赖更新。
+
+生产源码位于 `src/`，`dist/` 由 tsup 生成；打包包含 `dist/`、包清单、README 和许可证。`build/browser-runtime.ts` 统一 tsup 与 Vite 的内嵌 runtime 构建，内核文件变更会重载独立文档站的预览。
 
 ## 能力边界
 
@@ -200,5 +228,6 @@ flex/grid 内部分片、命名页面、随章节变化的页眉页脚（running
 ## 进一步阅读
 
 - [分层架构](docs/architecture.md)：模块职责、公开入口和生命周期。
+- [DX 升级与迁移](docs/dx-upgrade.md)：本次变更分组、兼容规则与验证边界。
 - [浏览器预览与 PDF 导出分离](docs/adr/0001-separate-browser-preview-from-headless-export.md)：设计决策与约束。
 - [开源方案对比](docs/html-to-pdf-open-source-research.md)：不同渲染与分页方案的适用场景。
