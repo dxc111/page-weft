@@ -1,0 +1,341 @@
+import assert from "node:assert/strict"
+import { after, before, describe, it } from "node:test"
+import puppeteer, { type Browser, type Page } from "puppeteer-core"
+import { chromiumExecutable } from "./support/chromium.js"
+import { createDocsServer } from "../docs/server/http-server.js"
+import { readdir } from "node:fs/promises"
+
+const completed = (page: Page) => page.waitForSelector('[data-status][data-state="complete"]', { timeout: 20_000 })
+const edit = (page: Page, selector: string, value: string) => page.$eval(selector, (node, value) => {
+  (node as HTMLInputElement).value = value
+  node.dispatchEvent(new Event("input", { bubbles: true }))
+}, value)
+
+describe("published developer documentation", () => {
+  let browser: Browser
+  let site: { url: string; close: () => Promise<void> }
+  before(async () => {
+    const server = createDocsServer("docs/dist/public", "/html2pdf/")
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const address = server.address()
+    assert.ok(address && typeof address !== "string")
+    site = { url: `http://127.0.0.1:${address.port}/html2pdf/`, close: () => new Promise((resolve) => server.close(() => resolve())) }
+    browser = await puppeteer.launch({ executablePath: await chromiumExecutable(), headless: true })
+  })
+  after(async () => { await browser?.close(); await site?.close() })
+
+  it("opens the playground first and gives narrow screens a working page reader", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.setViewport({ width: 693, height: 750 })
+      await page.goto(site.url)
+      await completed(page)
+      assert.equal(await page.$eval('[data-nav][aria-current]', (node) => (node as HTMLElement).dataset.nav), "playground")
+      const area = await page.$eval('.pg-preview-scroll', (node) => ({ top: node.getBoundingClientRect().top, height: node.clientHeight, scroll: node.scrollTop }))
+      assert.ok(area.top < 280, JSON.stringify(area))
+      assert.ok(area.height > 350, JSON.stringify(area))
+      assert.equal(area.scroll, 0, "fresh previews start at the first page")
+      await page.click('[data-page-next]')
+      await page.waitForFunction(() => (document.querySelector('[data-page-current]') as HTMLInputElement).value === "2")
+      assert.ok(await page.$eval('.pg-preview-scroll', (node) => node.scrollTop > 0))
+      await edit(page, '[data-page-current]', "1")
+      await page.$eval('[data-page-current]', (node) => node.dispatchEvent(new Event("change", { bubbles: true })))
+      assert.ok(await page.$eval('.pg-preview-scroll', (node) => node.scrollTop < 30))
+      await page.select('[data-zoom]', "page")
+      await page.click('.pg-settings summary')
+      await page.select('[data-format]', "Letter")
+      await edit(page, '[data-margin]', "12")
+      await page.click('[data-apply-settings]')
+      await completed(page)
+      assert.equal(await page.$eval('.pg-settings', (node) => (node as HTMLDetailsElement).open), false)
+      assert.equal(await page.$eval('[data-paper-summary]', (node) => node.textContent), "Letter · 12 mm")
+      assert.equal(await page.$eval('[data-page-current]', (node) => (node as HTMLInputElement).value), "1")
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      for (const width of [693, 1280, 390]) {
+        await page.setViewport({ width, height: 750 })
+        await page.click('[data-input-mode="url"]')
+        assert.equal(await page.$eval('.pg-url-empty', (node) => node.checkVisibility()), true)
+        assert.equal(await page.$$eval('[data-run], .pg-sample, .pg-sidebar, .pg-mobile-switch, .pg-workspace', (nodes) => nodes.some((node) => node.checkVisibility())), false)
+        await page.click('[data-input-mode="html"]')
+        assert.equal(await page.$eval('[data-run]', (node) => node.checkVisibility()), true)
+      }
+    } finally { await page.close() }
+  })
+
+  it("keeps one preview scroll container after TOC resizing and zoom changes", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.setViewport({ width: 693, height: 750 })
+      await page.goto(site.url)
+      await completed(page)
+      await page.select('[data-example]', 'toc')
+      await completed(page)
+      for (const zoom of ['fit', 'page', '1', 'fit']) {
+        await page.select('[data-zoom]', zoom)
+        await page.waitForFunction(() => {
+          const doc = document.querySelector<HTMLIFrameElement>('[data-preview] iframe')!.contentDocument!
+          return doc.documentElement.scrollHeight <= doc.documentElement.clientHeight + 1
+        }, { timeout: 2000 })
+      }
+      const frame = page.frames().find((item) => item !== page.mainFrame())!
+      await frame.$eval('[data-pageweft-navigation] a[href="#chapter-2"]', (node) => (node as HTMLAnchorElement).click())
+      assert.equal(await frame.evaluate(() => scrollY), 0, 'TOC links scroll the outer reader')
+      await page.waitForFunction(() => document.querySelector('.pg-preview-scroll')!.scrollTop > 0, { timeout: 2000 })
+      const before = await page.$eval('[data-preview] iframe', (node) => node.clientHeight)
+      await frame.$eval('[data-pageweft-navigation] summary', (node) => (node as HTMLElement).click())
+      await page.waitForFunction((height) => document.querySelector('[data-preview] iframe')!.clientHeight < height, {}, before)
+    } finally { await page.close() }
+  })
+
+  it("renders every preset with real pagination from a subpath deployment", async () => {
+    const page = await browser.newPage()
+    const failures: string[] = []
+    page.on("pageerror", (error) => failures.push(String(error)))
+    try {
+      await page.goto(`${site.url}#/playground`)
+      await completed(page)
+      for (const example of ["article", "toc", "table", "footnotes", "invoice"]) {
+        await page.select("[data-example]", example)
+        await completed(page)
+        const report = await page.$eval("[data-report]", (node) => JSON.parse(node.textContent!))
+        assert.ok(report.pageCount > 0, example)
+        assert.equal(report.diagnostics.pageOverflow.count, 0, example)
+        const frame = page.frames().find((frame) => frame !== page.mainFrame())!
+        assert.equal(await frame.$$eval(".h2p-page", (pages) => pages.length), report.pageCount)
+        assert.ok(await frame.$$eval(".h2p-page", (pages) => pages.every((page) => page.textContent!.trim().length > 0)), `${example}: no empty pages`)
+        if (example === "toc") {
+          assert.equal(report.toc.entries.length, 3)
+          await frame.click('[data-pageweft-navigation] a[href="#chapter-2"]')
+          assert.ok(await frame.$("#chapter-2"))
+        }
+        if (example === "table") {
+          assert.ok(report.pageCount >= 2)
+          assert.equal(await frame.$$eval('tbody tr', (rows) => rows.length), 59)
+          assert.ok(await frame.$$eval('.h2p-page', (pages) => pages.filter((page) => page.querySelector('tbody')).every((page) => page.querySelector('thead'))))
+        }
+        if (example === "footnotes") assert.equal(report.diagnostics.footnotes.placed, 6)
+        if (example === "invoice") {
+          assert.equal(report.pageCount, 1)
+          const amounts = await frame.$$eval('[aria-label="报价明细"] tbody tr', (rows) => rows.map((row) =>
+            [...row.querySelectorAll('td')].slice(1).map((cell) => Number.parseFloat(cell.textContent!.replaceAll(',', '')))))
+          for (const [quantity, price, subtotal] of amounts) assert.equal(quantity! * price!, subtotal)
+          assert.equal(amounts.reduce((sum, row) => sum + row[2]!, 0), 18_000)
+        }
+      }
+      assert.deepEqual(failures, [])
+    } finally { await page.close() }
+  })
+
+  it("updates integration code, retains the last result after errors and cancels a run", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.goto(`${site.url}#/playground`)
+      await completed(page)
+      await edit(page, "[data-html]", "<h1>Developer edited content</h1>")
+      await edit(page, "[data-css]", "h1 { color: navy; }")
+      await page.click("[data-run]")
+      await completed(page)
+      await edit(page, "[data-margin]", "-1")
+      await page.click("[data-run]")
+      await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent?.includes("INPUT_INVALID"))
+      assert.equal(await page.$eval("[data-preview] iframe", (node) =>
+        (node as HTMLIFrameElement).contentDocument!.querySelector("h1")?.textContent), "Developer edited content")
+      await edit(page, "[data-margin]", "14")
+      await page.click("[data-open-code]")
+      await page.select("[data-target]", "node")
+      const code = await page.$eval("[data-code]", (node) => (node as HTMLTextAreaElement).value)
+      assert.match(code, /pageweft\/node/)
+      assert.match(code, /Developer edited content/)
+      assert.match(code, /color: navy/)
+      await page.click("[data-copy]")
+      await page.waitForFunction(() => /代码已/.test(document.querySelector("[data-copy-status]")?.textContent ?? ""))
+      await page.click("[data-close-code]")
+      await page.evaluate(() => {
+        document.querySelector<HTMLButtonElement>("[data-run]")!.click()
+        document.querySelector<HTMLButtonElement>("[data-cancel]")!.click()
+      })
+      await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent?.includes("RENDER_ABORTED"))
+      await page.click("[data-reset]")
+      await completed(page)
+      assert.match(await page.$eval("[data-html]", (node) => (node as HTMLTextAreaElement).value), /荷塘月色/)
+      await page.setViewport({ width: 390, height: 844 })
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
+    } finally { await page.close() }
+  })
+
+  it("supports file tabs, keyboard navigation, zoom, modal focus and compact view switching", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.setViewport({ width: 1280, height: 900 })
+      await page.goto(`${site.url}#/playground`)
+      await completed(page)
+      await page.click('[data-preset="table"]')
+      await completed(page)
+      assert.equal(await page.$eval('[data-preset="table"]', (node) => node.getAttribute("aria-pressed")), "true")
+      await page.click("[data-focus-preview]")
+      assert.equal(await page.$eval(".pg-editor", (node) => getComputedStyle(node).display), "none")
+      await page.click("[data-focus-preview]")
+      await page.waitForSelector("[data-html]", { visible: true })
+      await page.click("#pg-css-tab")
+      assert.equal(await page.$eval("#pg-html-panel", (node) => (node as HTMLElement).hidden), true)
+      await page.keyboard.press("ArrowLeft")
+      assert.equal(await page.$eval("#pg-html-tab", (node) => node.getAttribute("aria-selected")), "true")
+      await edit(page, "[data-html]", "<h1>Keyboard preview</h1>")
+      assert.equal(await page.$eval("[data-dirty]", (node) => (node as HTMLElement).dataset.modified), "true")
+      await page.focus("[data-html]")
+      await page.keyboard.down("Control")
+      await page.keyboard.press("Enter")
+      await page.keyboard.up("Control")
+      await completed(page)
+      assert.equal(await page.$eval("[data-dirty]", (node) => (node as HTMLElement).dataset.modified), "false")
+      await page.select("[data-zoom]", "1")
+      assert.equal(await page.$eval("[data-preview]", (node) => (node as HTMLElement).style.zoom), "1")
+      await page.click("#pg-report-tab")
+      assert.equal(await page.$eval("#pg-preview-panel", (node) => (node as HTMLElement).hidden), true)
+      await page.keyboard.press("ArrowLeft")
+      await page.select("[data-zoom]", "fit")
+      await page.click("[data-open-code]")
+      await page.waitForSelector("dialog[open]")
+      await page.keyboard.press("Escape")
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-open-code")), true)
+      for (const width of [390, 360]) {
+        await page.setViewport({ width, height: 844, isMobile: true, hasTouch: true })
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
+        assert.equal(await page.$eval(".pg-editor", (node) => getComputedStyle(node).display), "none")
+        await page.click('[data-mobile="editor"]')
+        await page.waitForSelector("[data-html]", { visible: true })
+        await page.click('[data-mobile="result"]')
+        await page.waitForSelector("[data-preview]", { visible: true })
+        const dimensions = await page.$eval("[data-run]", (node) => ({ width: node.clientWidth, height: node.clientHeight }))
+        assert.ok(dimensions.width >= 44 && dimensions.height >= 42)
+      }
+    } finally { await page.close() }
+  })
+
+  it("hides documentation entry points while keeping direct routes and playground drafts", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.setViewport({ width: 1280, height: 900 })
+      await page.goto(`${site.url}#/playground`)
+      await completed(page)
+      assert.equal(await page.$("#storybook-preview-iframe"), null)
+      await page.click('[data-open-code]')
+      assert.equal(await page.$$eval('a[href^="#/docs/"]', (links) => links.some((link) => link.checkVisibility())), false)
+      await page.click('[data-close-code]')
+      await edit(page, "[data-html]", "<h1>Keep my draft while reading docs</h1>")
+      await page.evaluate(() => { location.hash = '#/docs/getting-started' })
+      await page.waitForSelector("[data-article] h1")
+      await page.click('[data-nav="playground"]')
+      await completed(page)
+      assert.equal(await page.$eval("[data-html]", (node) => (node as HTMLTextAreaElement).value), "<h1>Keep my draft while reading docs</h1>")
+    } finally { await page.close() }
+  })
+
+  it("loads the entered URL from its sole action and keyboard shortcut, preserving the last result on failure", async () => {
+    const page = await browser.newPage()
+    const requests: string[] = []
+    try {
+      await page.setViewport({ width: 693, height: 750 })
+      await page.setRequestInterception(true)
+      page.on('request', (request) => {
+        if (!request.url().includes('/api/source?')) { void request.continue(); return }
+        const url = new URL(request.url()).searchParams.get('url')!
+        requests.push(url)
+        void request.respond({ status: url.endsWith('/fail') ? 502 : 200, contentType: 'application/json', body: JSON.stringify({
+          url, contentType: 'text/html', html: `<h1>${url}</h1>`, error: '网页暂时无法加载'
+        }) })
+      })
+      await page.goto(site.url)
+      await completed(page)
+      await page.click('[data-input-mode="url"]')
+      await edit(page, '[data-url]', 'https://example.com/first')
+      await page.click('[data-load-url]')
+      await completed(page)
+      assert.equal(await page.$eval('.pg-url-empty', (node) => node.checkVisibility()), false)
+      assert.equal(await page.$eval('.pg-editor', (node) => node.checkVisibility()), false)
+      assert.equal(await page.$eval('.pg-preview-scroll', (node) => node.checkVisibility()), true)
+      await edit(page, '[data-url]', 'https://example.com/second')
+      assert.match(await page.$eval('[data-url-note]', (node) => node.textContent!), /当前预览.*点击加载/)
+      await page.focus('[data-url]')
+      await page.keyboard.down('Control')
+      await page.keyboard.press('Enter')
+      await page.keyboard.up('Control')
+      await completed(page)
+      assert.deepEqual(requests, ['https://example.com/first', 'https://example.com/second'])
+      await edit(page, '[data-url]', 'https://example.com/fail')
+      await page.click('[data-load-url]')
+      await page.waitForSelector('[data-status][data-state="error"]')
+      assert.equal(await page.$eval('[data-preview] iframe', (node) => (node as HTMLIFrameElement).contentDocument!.querySelector('h1')!.textContent), 'https://example.com/second')
+      await page.click('[data-edit-import]')
+      assert.equal(await page.$eval('[data-html]', (node) => node.checkVisibility()), true)
+      assert.match(await page.$eval('[data-html]', (node) => (node as HTMLTextAreaElement).value), /example.com\/second/)
+      assert.equal(await page.$eval('[data-run]', (node) => node.checkVisibility()), true)
+    } finally { await page.close() }
+  })
+
+  it("imports large HTML and all stylesheets and rejects private destinations through the real API", async () => {
+    const rejected = await fetch(`${site.url}api/source?url=${encodeURIComponent("http://127.0.0.1/")}`)
+    assert.equal(rejected.status, 400)
+    assert.match((await rejected.json() as { error: string }).error, /公网/)
+    const page = await browser.newPage()
+    const sheets: string[] = []
+    try {
+      await page.setRequestInterception(true)
+      page.on("request", (request) => {
+        if (request.url().includes("/api/source?")) {
+          const query = new URL(request.url()).searchParams
+          if (query.get("kind") === "css") {
+            const url = query.get("url")!
+            sheets.push(url)
+            const html = url.endsWith("0.css") ? `/*${"x".repeat(500_001)}*/` : "h1 { color: rgb(12, 34, 56); }"
+            void request.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ url, html, contentType: "text/css" }) })
+            return
+          }
+          void request.respond({ status: 200, contentType: "application/json", body: JSON.stringify({
+            url: "https://example.com/article/", contentType: "text/html", html: `<html><head><title>Imported</title><style>body { width: 60vw; max-width: 550px; } h1 { color: navy; }</style>${Array.from({ length: 6 }, (_, i) => `<link rel="stylesheet" href="${i}.css">`).join("")}</head><body><h1>Imported URL document</h1><p>Static article content.</p><a href="../guide">Guide</a><script>window.parent.importExecuted = true</script><!--${"x".repeat(1_500_001)}--></body></html>`
+          }) })
+        } else void request.continue()
+      })
+      await page.goto(`${site.url}#/playground`)
+      await completed(page)
+      await page.click('[data-input-mode="url"]')
+      await page.type("[data-url]", "https://example.com/article/")
+      await page.click('[data-url-form] button[type="submit"]')
+      await page.waitForFunction(() => document.querySelector("[data-url-note]")?.textContent?.includes("已导入"))
+      await completed(page)
+      const frame = page.frames().find((item) => item !== page.mainFrame())!
+      assert.equal(await frame.$eval("h1", (node) => node.textContent), "Imported URL document")
+      assert.deepEqual(sheets, Array.from({ length: 6 }, (_, i) => `https://example.com/article/${i}.css`))
+      assert.equal(await frame.$eval("h1", (node) => getComputedStyle(node).color), "rgb(12, 34, 56)")
+      await page.setViewport({ width: 390, height: 844 })
+      assert.equal(await frame.$eval(".h2p-page", (node) => {
+        const paper = node.getBoundingClientRect()
+        return paper.x >= 0 && paper.right <= innerWidth
+      }), true, "author body widths must not crop the preview canvas")
+      const html = await page.$eval("[data-html]", (node) => (node as HTMLTextAreaElement).value)
+      assert.match(html, /https:\/\/example.com\/guide/)
+      assert.doesNotMatch(html, /<script/)
+      await page.click("[data-open-code]")
+      assert.match(await page.$eval("[data-code]", (node) => (node as HTMLTextAreaElement).value), /Imported URL document/)
+    } finally { await page.close() }
+  })
+
+  it("opens every guide and resolves its local navigation and package links", async () => {
+    const pages = (await readdir("docs/content")).filter((name) => name.endsWith(".md")).map((name) => name.replace(/\.md$/, ""))
+    assert.equal(pages.length, 6)
+    const page = await browser.newPage()
+    try {
+      for (const entry of pages) {
+        await page.goto(`${site.url}#/docs/${entry}`)
+        await page.waitForSelector("[data-article] h1", { timeout: 20_000 })
+        const links = await page.$$eval("[data-article] a", (links) => links.map((link) => (link as HTMLAnchorElement).href))
+        for (const link of links) {
+          if (!link.startsWith(site.url)) continue
+          const route = new URL(link).hash
+          if (route.startsWith("#/docs/")) assert.ok(pages.includes(route.split("?")[0]!.split("/").at(-1)!), `broken guide link: ${link}`)
+          else if (route !== "#/playground") assert.equal((await fetch(link)).status, 200, link)
+        }
+      }
+    } finally { await page.close() }
+  })
+})
