@@ -48,13 +48,13 @@ v1 固定以下边界：
 
 ### Contract / Domain
 
-`src/contract.ts` 与 `src/render-model.ts` 定义版本化渲染请求、纸张、超高元素策略和报告基础结构。`src/browser/source-preparation.ts` 定义 Stable Snapshot 与输入准备失败；`src/browser/failure-policy.ts` 定义宿主可控制的失败决定。
+`src/contract.ts` 与 `src/render-model.ts` 定义请求、校验和默认值；公开 `RenderInput` 允许省略排版选项，内核只消费完整 `RenderRequest`。`src/render-options.ts` 定义两端运行选项及旧字段迁移规则。`src/pagination-report.ts` 是报告类型和跨环境校验的唯一来源；`src/errors.ts` 定义错误码、阶段及取消/超时错误。
 
 这一层只表达语义，不暴露可被调用方长期持有和修改的 live layout DOM。
 
 ### Source Preparation
 
-脚本默认关闭。启用后，输入先进入没有 `allow-same-origin` 的 sandbox iframe：
+脚本默认关闭。启用后，浏览器端使用没有 `allow-same-origin` 的 sandbox iframe，Node 端使用独立 Chromium 准备页面；两端运行同一准备协议：
 
 1. 注册脚本异常、Promise rejection、资源失败和 ready timeout；
 2. 等待 `load` 或调用方选择的 `html2pdf:ready`；
@@ -63,6 +63,8 @@ v1 固定以下边界：
 5. 输出 inert Stable Snapshot。
 
 浏览器和 Node 都消费这个结果，不在分页阶段再次执行输入脚本。
+
+`src/browser/snapshot.ts` 共用节点替换与最终快照清理。Node 经 CDP 执行同一组自包含 DOM 函数，传入 JSON 编码的数据；浏览器直接调用。脚本关闭的输入、脚本结果与 fallback 均在进入内核前完成最终清理。Failure Policy 函数保留在宿主，只传递声明式决定。
 
 ### Failure Policy
 
@@ -87,9 +89,13 @@ Failure Policy 属于宿主代码，而不是分页内核的隐式全局 hook。
 
 输入输出 seam 是完整 `RenderRequest` 与 `PaginationReport`。内部 `PageWriter`、layout run、文本切分、脚注队列和表格网格不进入公共 API。
 
+`source.ts` 负责输入 DOM、资源就绪和节点索引；`styles.ts` 安装分页样式；`paginator.ts` 组织单轮分片；`report.ts` 汇总诊断。`toc-pagination.ts` 在单轮接口上协调目录收敛并累计预算，直接消费类型化性能和页面几何。
+
 ### Browser Adapter
 
-`PaginatedView` 在宿主容器内创建可访问的同源 iframe，加载内嵌分页 runtime，并返回 `pages`、`frame` 和 `report`。该名称表达分页语义，并避免与 Electron `BrowserView` 混淆。它只做显式渲染；连续请求通过单调 revision 实现 latest-wins，过期结果不会替换新视图。
+`PaginatedView` 在宿主容器内创建可访问的同源 iframe，加载内嵌分页 runtime，并返回 `pages`、`frame` 和 `report`。候选 iframe 在屏外测量，成功且仍是最新请求时发布。发布时保留候选 iframe 本身，移除旧节点，避免重新插入 iframe 导致其文档重载。
+
+旧成功结果在新请求失败或取消时保持可用，其 DOM 在下一次成功替换或 `destroy()` 前有效。每个请求拥有 `RenderTask`；新请求主动取消旧任务，revision 再阻止过期发布。加载等待、脚本准备和策略等待响应取消并清理自己的监听和计时器。
 
 浏览器资源由宿主浏览器的 URL、CORS、CSP 和认证环境决定。Browser Adapter 不访问 CLI、Node、文件系统或 HTTP 渲染接口。
 
@@ -126,8 +132,10 @@ CLI 是最外层 adapter，负责 stdin/文件输入、CSS 文件、输出覆盖
 
 ## 5. 生命周期与失败边界
 
-- PaginatedView：显式 `render`；新 revision 取代旧 revision；`destroy` 使进行中的结果失效并移除 iframe。
-- Headless：一次调用一次 BrowserContext；AbortSignal 会关闭本次浏览器；无跨任务全局 session。
+- 共享 `RenderTask`：从入口开始计算总截止时间；取消结束外部等待，迟到创建的浏览器、context 或页面仍由创建方回收。
+- PaginatedView：显式 `render(input, options)`；新请求取消旧请求；`destroy` 可重复调用并取消进行中的工作。
+- Headless：每次调用拥有独立浏览器与 BrowserContext；signal 传给 Puppeteer launch，总超时覆盖启动、准备、布局和导出。
+- 错误：公开错误具有稳定 `code` 和 `phase`；显式取消使用 `RenderAbortedError`，原始 signal reason 保存在 `cause`。已存在的准备、策略、TOC、headless timeout 和 superseded 错误类继续保留。
 - Script timeout：正常情况下形成 `SCRIPT_TIMEOUT` 并交给 Failure Policy；若 sandbox 自身无法返回快照，则作为准备失败终止。
 - Resource failure：带 source ref 时可 keep/skip/replace；没有 source ref 时只能 continue/abort。
 - Chromium 不满足 120+：PaginatedView 和 Headless 都以 `UnsupportedBrowserError` fail fast。
@@ -140,7 +148,9 @@ CLI 是最外层 adapter，负责 stdin/文件输入、CSS 文件、输出覆盖
 2. 真实 Chromium 浏览器测试：npm browser import、静态 Studio 无 API 请求、脚本快照、fallback、timeout、latest-wins；
 3. Node 测试：直接 PDF bytes/report、本地资源、脚本与策略；
 4. CLI 测试：文件/stdin、覆盖保护、配置模块和退出码；
-5. package 测试：`pnpm pack` allowlist、从 tarball 解包导入、项目外 CLI 导出；
-6. Storybook build：接口文档和样稿可构建。
+5. package 测试：打包 allowlist、临时消费者独立 npm 安装、包名导入、声明编译和已安装 CLI 导出；
+6. Docs build / acceptance：独立文档站、HTML 与网址体验、下载包可运行。
 
-构建、真实浏览器、PDF 字节、tarball 和 Storybook 是不同证据，不能互相替代。性能预算、截图差异、PDF 文本/链接与 10/100/500 页基准继续作为独立门禁演进。
+构建、真实浏览器、PDF 字节、tarball 和独立文档站 是不同证据，不能互相替代。性能预算、截图差异、PDF 文本/链接与 10/100/500 页基准继续作为独立门禁演进。
+
+tsup 与文档站 Vite 共用 `build/browser-runtime.ts`。嵌入 bundle 的传递依赖注册到 Vite watcher，内核修改会使嵌入模块失效并重载预览。验收在临时目录修改传递依赖，验证真实浏览器更新。测试运行产物，但类型检查引用源码契约；独立消费者测试额外检查实际发布声明。
