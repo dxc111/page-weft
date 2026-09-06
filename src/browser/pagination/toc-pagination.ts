@@ -77,7 +77,7 @@ export const paginate = async (
         checkBudget()
       }
     })
-    const metrics = report.diagnostics.performance as { operations: number }
+    const metrics = report.diagnostics.performance
     operations += metrics.operations
     checkBudget()
     targets = locateTargets(entries!)
@@ -88,7 +88,7 @@ export const paginate = async (
         toc: { entries: resolveEntries(entries!, targets), passes: pass },
         warnings: [...report.warnings, ...observerWarnings],
         diagnostics: { ...report.diagnostics, performance: {
-          ...report.diagnostics.performance as object,
+          ...report.diagnostics.performance,
           totalMs: performance.now() - startedAt,
           operations
         } }

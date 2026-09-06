@@ -1,10 +1,17 @@
 export {
   RenderRequestSchema,
   decodeRenderRequest,
+  parseRenderRequest,
+  InputError,
   exampleRequest,
   paginationCapabilities
 } from "./contract.js"
-export type { RenderRequest } from "./contract.js"
+export type { RenderRequest, RenderInput } from "./contract.js"
+export type { RenderOptions } from "./render-options.js"
+export type { InputIssue } from "./contract.js"
+export { PageweftError, RenderAbortedError, RenderTimeoutError } from "./errors.js"
+export type { RenderErrorCode, RenderPhase } from "./errors.js"
+export type { PaginationDiagnostics, PaginationPerformance, PaginationDecision, PageGeometry } from "./pagination-report.js"
 export { TocError } from "./toc.js"
 export type { TocEntry, TocOptions, TocReport } from "./toc.js"
 export { HeadlessRenderTimeoutError, renderPdf } from "./headless/render-pdf.js"

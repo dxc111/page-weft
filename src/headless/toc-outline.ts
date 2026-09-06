@@ -1,16 +1,14 @@
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, type PDFDict, type PDFRef } from "pdf-lib"
 import type { Page } from "puppeteer-core"
 import { flattenToc, type TocEntry, type TocReport } from "../toc.js"
-
-type Margins = Readonly<{ top: number; left: number }>
-type Geometry = Readonly<{ margins: Margins; firstPageMargins?: Margins }>
+import type { PageGeometry } from "../pagination-report.js"
 
 export const addTocOutline = async (
   bytes: Uint8Array,
   browserPage: Page,
   toc: TocReport,
   pageCount: number,
-  geometry: Geometry
+  geometry: PageGeometry
 ): Promise<Uint8Array> => {
   const locations = await browserPage.evaluate((ids) => ids.map((id) => {
     const node = document.getElementById(id)

@@ -7,12 +7,8 @@ import { decorateListContainer } from "./list.js"
 import type { PaginationMetrics } from "./metrics.js"
 import type { LayoutElement } from "./layout-element.js"
 
-export type PaginationDecision = Readonly<Record<string, unknown> & {
-  code: string
-  sourceRef: string
-  page: number | null
-  decision: string
-}>
+import type { PaginationDecision } from "../../pagination-report.js"
+export type { PaginationDecision } from "../../pagination-report.js"
 
 type PageWriterOptions = Readonly<{
   output: HTMLElement

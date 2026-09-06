@@ -4,19 +4,14 @@ import { browserRuntimeKey, type BrowserRuntimeWindow } from "./browser-protocol
 import { addTocNavigation } from "./toc-navigation.js"
 
 const decorateView = (report: PaginationReport) => {
-  const geometry = report.diagnostics.pageGeometry as {
-    width: number
-    height: number
-    margins: { top: number; right: number; bottom: number; left: number }
-    firstPageMargins?: { top: number; right: number; bottom: number; left: number }
-  }
+  const geometry = report.diagnostics.pageGeometry
   const { width, height, margins, firstPageMargins } = geometry
   const style = document.createElement("style")
   style.dataset.h2pPaginatedView = ""
   style.textContent = `
-html, body { min-height: 100%; background: #edf0f4 !important; }
+html, body { width: 100% !important; min-width: 0 !important; max-width: none !important; box-sizing: border-box !important; background: #edf0f4 !important; }
 body { padding: 24px !important; }
-.h2p-output { display: grid !important; justify-content: center !important; gap: 24px !important; }
+.h2p-output { display: grid !important; justify-content: safe center !important; gap: 24px !important; }
 .h2p-page {
   width: ${width}mm !important;
   height: ${height}mm !important;
