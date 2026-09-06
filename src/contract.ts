@@ -1,15 +1,9 @@
-import { Data, Effect, Schema } from "effect"
+import { Effect, Either, ParseResult, Schema } from "effect"
+import { PageweftError } from "./errors.js"
 import { oversizeModes, paperFormats } from "./render-model.js"
 export { exampleRequest, paginationCapabilities } from "./studio-data.js"
 
-const Html = Schema.String.pipe(
-  Schema.minLength(1, { message: () => "HTML 不能为空" }),
-  Schema.maxLength(1_500_000, { message: () => "HTML 不能超过 1,500,000 字符" })
-)
-
-const Css = Schema.String.pipe(
-  Schema.maxLength(500_000, { message: () => "CSS 不能超过 500,000 字符" })
-)
+const Html = Schema.String.pipe(Schema.minLength(1, { message: () => "HTML 不能为空" }))
 
 const Margin = Schema.Number.pipe(
   Schema.between(0, 50, { message: () => "页边距必须在 0–50 mm 之间" })
@@ -24,7 +18,7 @@ const TocOptionsSchema = Schema.Struct({
 
 export const RenderRequestSchema = Schema.Struct({
   html: Html,
-  css: Css,
+  css: Schema.String,
   format: Schema.Literal(...paperFormats),
   landscape: Schema.Boolean,
   printBackground: Schema.Boolean,
@@ -34,6 +28,11 @@ export const RenderRequestSchema = Schema.Struct({
 })
 
 export type RenderRequest = typeof RenderRequestSchema.Type
+export type RenderInput = Pick<RenderRequest, "html"> & Partial<Omit<RenderRequest, "html">>
+
+export const renderDefaults = Object.freeze({
+  css: "", format: "A4", landscape: false, printBackground: true, marginMm: 14, oversizeMode: "scale"
+} as const)
 
 export const paperSizeMm = {
   A4: [210, 297],
@@ -41,11 +40,39 @@ export const paperSizeMm = {
   Legal: [215.9, 355.6]
 } as const
 
-export class InputError extends Data.TaggedError("InputError")<{
-  readonly message: string
-}> {}
+export type InputIssue = Readonly<{ path: ReadonlyArray<string | number>; message: string }>
+export class InputError extends PageweftError {
+  readonly _tag = "InputError"
+  readonly issues: ReadonlyArray<InputIssue>
+  constructor(input: { message: string; issues?: ReadonlyArray<InputIssue> }) {
+    super("INPUT_INVALID", "input", input.message)
+    this.name = "InputError"
+    this.issues = input.issues ?? []
+  }
+}
+
+export const inputErrorFromParse = (error: ParseResult.ParseError): InputError => new InputError({
+  message: error.message,
+  issues: ParseResult.ArrayFormatter.formatErrorSync(error).map(({ path, message }) => ({
+    path: path.map((part) => typeof part === "number" ? part : String(part)), message
+  }))
+})
 
 export const decodeRenderRequest = (input: unknown) =>
   Schema.decodeUnknown(RenderRequestSchema, { onExcessProperty: "error" })(input).pipe(
-    Effect.mapError((error) => new InputError({ message: error.message }))
+    Effect.mapError(inputErrorFromParse)
   )
+
+/** Promise and browser callers receive the input error itself, not a FiberFailure. */
+export const parseRenderRequest = (input: unknown): RenderRequest => {
+  const result = Schema.decodeUnknownEither(RenderRequestSchema, { onExcessProperty: "error" })(input)
+  if (Either.isLeft(result)) throw inputErrorFromParse(result.left)
+  return result.right
+}
+
+export const normalizeRenderRequest = (input: unknown): RenderRequest => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new InputError({ message: "渲染请求必须是对象" })
+  }
+  return parseRenderRequest({ ...renderDefaults, ...input })
+}

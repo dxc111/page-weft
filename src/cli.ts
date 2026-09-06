@@ -3,11 +3,10 @@ import { constants } from "node:fs"
 import { access, readFile, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
-import { Effect } from "effect"
 import { FailurePolicyError, type FailurePolicy } from "./browser/failure-policy.js"
 import { SourcePreparationError } from "./browser/source-preparation.js"
 import { CliUsageError, parseCliOptions, type CliOptions } from "./cli-options.js"
-import { decodeRenderRequest } from "./contract.js"
+import { InputError, parseRenderRequest } from "./contract.js"
 import { renderPdf } from "./headless/render-pdf.js"
 
 const help = `Pageweft
@@ -83,7 +82,7 @@ const readTextFile = async (file: string, label: string) => {
 const readInput = async (options: Extract<CliOptions, { mode: "render" }>) => {
   const html = options.input === "-" ? await readStdin() : await readTextFile(options.input, " HTML")
   const css = options.cssPath ? await readTextFile(options.cssPath, " CSS") : ""
-  return Effect.runPromise(decodeRenderRequest({
+  return parseRenderRequest({
     html,
     css,
     format: options.format,
@@ -92,7 +91,7 @@ const readInput = async (options: Extract<CliOptions, { mode: "render" }>) => {
     marginMm: options.marginMm,
     oversizeMode: options.oversizeMode,
     ...(options.toc ? { toc: true } : {})
-  }))
+  })
 }
 
 const writeOutput = async (target: string, bytes: Uint8Array, force: boolean) => {
@@ -176,7 +175,7 @@ void main().catch((error: unknown) => {
   process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
   if (error instanceof SourcePreparationError || error instanceof FailurePolicyError) {
     process.exitCode = 2
-  } else if (error instanceof CliUsageError || (error && typeof error === "object" && "_tag" in error)) {
+  } else if (error instanceof CliUsageError || error instanceof InputError) {
     process.exitCode = 1
   } else {
     process.exitCode = 3

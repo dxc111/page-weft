@@ -143,6 +143,16 @@ describe("CLI PDF interface", () => {
     }
   })
 
+  it("classifies empty stdin as input failure before launching Chromium", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "pageweft-empty-input-"))
+    try {
+      const result = await runCli(["-", "--base-dir", directory,
+        "--output", path.join(directory, "empty.pdf"), "--executable-path", "/missing/chrome"], directory, "")
+      assert.equal(result.code, 1)
+      assert.match(result.stderr, /HTML 不能为空/)
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
   it("uses exit 3 when Chromium cannot launch", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "html2pdf-cli-browser-"))
     const input = path.join(directory, "article.html")

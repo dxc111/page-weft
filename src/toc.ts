@@ -20,9 +20,10 @@ export type TocOptions = Readonly<{
 
 export type TocReport = Readonly<{ entries: ReadonlyArray<TocEntry>; passes: number }>
 
-export class TocError extends Error {
-  constructor(readonly code: "TOC_INVALID_INPUT" | "TOC_MISSING_TARGET" | "TOC_NOT_CONVERGED", message: string) {
-    super(`${code}: ${message}`)
+export class TocError extends PageweftError {
+  declare readonly code: "TOC_INVALID_INPUT" | "TOC_MISSING_TARGET" | "TOC_NOT_CONVERGED"
+  constructor(code: TocError["code"], message: string) {
+    super(code, "layout", `${code}: ${message}`)
     this.name = "TocError"
   }
 }
@@ -40,3 +41,4 @@ export const restoreTocError = (error: unknown): unknown => {
 
 export const flattenToc = (entries: ReadonlyArray<TocEntry>): TocEntry[] =>
   entries.flatMap((entry) => [entry, ...flattenToc(entry.children)])
+import { PageweftError } from "./errors.js"

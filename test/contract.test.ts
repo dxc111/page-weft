@@ -1,12 +1,21 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { Effect, Exit } from "effect"
-import { decodeRenderRequest, exampleRequest } from "../src/contract.js"
+import { decodeRenderRequest, exampleRequest, InputError, parseRenderRequest } from "../src/contract.js"
 
 describe("render request contract", () => {
+  it("exposes a directly catchable error to ordinary callers", () => {
+    assert.throws(() => parseRenderRequest({ ...exampleRequest, marginMm: -5 }), InputError)
+    assert.throws(() => parseRenderRequest({ ...exampleRequest, html: "" }), InputError)
+  })
   it("accepts a complete render request", async () => {
     const result = await Effect.runPromise(decodeRenderRequest(exampleRequest))
     assert.deepEqual(result, exampleRequest)
+  })
+
+  it("accepts HTML and CSS above the former content size limits", () => {
+    const input = { ...exampleRequest, html: "x".repeat(1_500_001), css: " ".repeat(500_001) }
+    assert.deepEqual(parseRenderRequest(input), input)
   })
 
   it("rejects unsupported oversize policies", async () => {

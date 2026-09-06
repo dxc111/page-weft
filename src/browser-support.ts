@@ -1,8 +1,8 @@
 export const minimumChromiumMajor = 120
 
-export class UnsupportedBrowserError extends Error {
+export class UnsupportedBrowserError extends PageweftError {
   constructor(readonly detectedVersion: string) {
-    super(`需要 Chromium ${minimumChromiumMajor}+，当前环境：${detectedVersion || "未知"}`)
+    super("BROWSER_UNSUPPORTED", "launch", `需要 Chromium ${minimumChromiumMajor}+，当前环境：${detectedVersion || "未知"}`)
     this.name = "UnsupportedBrowserError"
   }
 }
@@ -14,3 +14,4 @@ export const assertSupportedChromium = (versionSource: string) => {
     throw new UnsupportedBrowserError(versionSource)
   }
 }
+import { PageweftError } from "./errors.js"
