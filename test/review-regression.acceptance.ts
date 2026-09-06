@@ -1,3 +1,4 @@
+import { nodeLibrary } from "./support/library.js"
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
@@ -61,7 +62,7 @@ describe("review regression boundaries", () => {
       h1::after{content:"screen, print"}`
     try {
       const preview = await renderView(page, { source, css, toc: true })
-      const { renderPdf } = await import("../dist/node.js")
+      const { renderPdf } = await nodeLibrary()
       const pdf = await renderPdf({ ...layout, html: source, css, toc: true, printBackground: true },
         { executablePath: await chromiumExecutable() })
       assert.equal((await PDFDocument.load(pdf.bytes)).getPageCount(), preview.pageCount)
@@ -109,7 +110,7 @@ describe("review regression boundaries", () => {
       })
       assert.equal(report.pageCount, 3)
       assert.equal((report.diagnostics.pageOverflow as { count: number }).count, 0)
-      const decisions = report.diagnostics.decisions as Array<{ code: string; page: number }>
+      const decisions = report.diagnostics.decisions
       assert.deepEqual(decisions.filter(({ code }) => code === "OVERSIZE_SCALED").map(({ page }) => page), [2, 3])
       assert.equal(await page.evaluate(() => document.querySelector("iframe")!.contentDocument!.querySelectorAll("#tail").length), 1)
       await renderView(page, { source: "<p>first</p>", css: `${layout.css}@page:first{margin:5mm}` })

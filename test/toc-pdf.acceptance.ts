@@ -1,3 +1,4 @@
+import { nodeLibrary } from "./support/library.js"
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
@@ -38,14 +39,14 @@ const readOutline = (pdf: PDFDocument) => {
 
 describe("TOC PDF and CLI acceptance", () => {
   it("preserves the public TocError type and code across the browser boundary", async () => {
-    const { renderPdf, exampleRequest, TocError } = await import("../dist/node.js")
+    const { renderPdf, exampleRequest, TocError } = await nodeLibrary()
     await assert.rejects(renderPdf({ ...exampleRequest, html: "<h1>A</h1>", toc: { maxPasses: 1 } }, {
       executablePath: await chromiumExecutable()
     }), (error) => error instanceof TocError && error.code === "TOC_NOT_CONVERGED")
   })
 
   it("writes matching outline hierarchy, physical destinations and PDF internal links", async () => {
-    const { renderPdf, exampleRequest } = await import("../dist/node.js")
+    const { renderPdf, exampleRequest } = await nodeLibrary()
     const output = await renderPdf({ ...exampleRequest, html, css, toc: true }, { executablePath: await chromiumExecutable() })
     const pdf = await PDFDocument.load(output.bytes)
     const outline = readOutline(pdf)
