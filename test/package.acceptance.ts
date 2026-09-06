@@ -1,9 +1,8 @@
 import assert from "node:assert/strict"
 import { execFile } from "node:child_process"
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { pathToFileURL } from "node:url"
 import { after, before, describe, it } from "node:test"
 import { promisify } from "node:util"
 import { chromiumExecutable } from "./support/chromium.js"
@@ -28,7 +27,6 @@ const lastJsonObject = (output: string) => {
 
 describe("packed npm artifact", () => {
   let directory = ""
-  let packageRoot = ""
   let payload: PackagePayload
 
   before(async () => {
@@ -41,9 +39,10 @@ describe("packed npm artifact", () => {
     ], { cwd: projectDirectory, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 })
     payload = lastJsonObject(stdout)
     const archive = path.isAbsolute(payload.filename) ? payload.filename : path.join(directory, payload.filename)
-    await execFileAsync("tar", ["-xzf", archive, "-C", directory])
-    await symlink(path.join(projectDirectory, "node_modules"), path.join(directory, "node_modules"), "dir")
-    packageRoot = path.join(directory, "package")
+    await writeFile(path.join(directory, "package.json"), JSON.stringify({ private: true, type: "module" }))
+    await execFileAsync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", archive], {
+      cwd: directory, encoding: "utf8", timeout: 180_000, maxBuffer: 4 * 1024 * 1024
+    })
   })
 
   after(async () => {
@@ -65,15 +64,39 @@ describe("packed npm artifact", () => {
     assert.equal(files.some((file) => /^(src|test|scripts|stories)\//.test(file)), false)
   })
 
-  it("imports browser and Node interfaces from the extracted tarball", async () => {
-    const browserLibrary = await import(pathToFileURL(path.join(packageRoot, "dist/index.js")).href) as Record<string, unknown>
-    const nodeLibrary = await import(pathToFileURL(path.join(packageRoot, "dist/node.js")).href) as Record<string, unknown>
-    assert.equal(typeof browserLibrary.PaginatedView, "function")
-    assert.equal("BrowserView" in browserLibrary, false)
-    assert.equal(typeof nodeLibrary.renderPdf, "function")
-    assert.equal(typeof browserLibrary.TocError, "function")
-    assert.equal(typeof nodeLibrary.TocError, "function")
-    assert.equal("startStudioServer" in nodeLibrary, false)
+  it("resolves public exports and declarations in an independently installed consumer", async () => {
+    await writeFile(path.join(directory, "consumer.mjs"), `
+      import assert from 'node:assert/strict'
+      import * as root from 'pageweft'
+      import * as browser from 'pageweft/browser'
+      import * as node from 'pageweft/node'
+      assert.equal(root.PaginatedView, browser.PaginatedView)
+      assert.equal(typeof node.renderPdf, 'function')
+      assert.equal(typeof browser.TocError, 'function')
+      assert.equal(typeof node.RenderAbortedError, 'function')
+      assert.equal('BrowserView' in root, false)
+      assert.equal('startStudioServer' in node, false)
+      await assert.rejects(node.renderPdf({ html: 'a', marginMm: -1 }), node.InputError)
+    `)
+    await execFileAsync(process.execPath, ["consumer.mjs"], { cwd: directory })
+    await writeFile(path.join(directory, "consumer.mts"), `
+      import { PaginatedView, type PaginationReport } from 'pageweft/browser'
+      import { renderPdf, type RenderInput } from 'pageweft/node'
+      declare const view: PaginatedView
+      const input: RenderInput = { html: '<p>hello</p>' }
+      const preview = await view.render({ source: input.html }, { timeoutMs: 1000 })
+      const pdf = await renderPdf(input)
+      const reports: PaginationReport[] = [preview.report, pdf.report]
+      const overflow: number = reports[0]!.diagnostics.pageOverflow.count
+      const operations: number = reports[1]!.diagnostics.performance.operations
+      await view.render({ source: input.html, scripts: { enabled: false } })
+      // @ts-expect-error Unsupported formats must fail at the public type seam.
+      await renderPdf({ html: 'a', format: 'Wrong' })
+    `)
+    await execFileAsync(process.execPath, [path.join(projectDirectory, "node_modules/typescript/bin/tsc"),
+      "--noEmit", "--strict", "--exactOptionalPropertyTypes", "--skipLibCheck",
+      "--target", "ES2022", "--module", "NodeNext", "--moduleResolution", "NodeNext", "consumer.mts"
+    ], { cwd: directory })
   })
 
   it("runs the packed CLI outside the project and emits a PDF", async () => {
@@ -81,8 +104,7 @@ describe("packed npm artifact", () => {
     const output = path.join(directory, "article.pdf")
     const reportPath = path.join(directory, "report.json")
     await writeFile(input, "<!doctype html><h1>packed CLI</h1><p>direct headless export</p>")
-    const { stderr } = await execFileAsync(process.execPath, [
-      path.join(packageRoot, "dist/cli.js"),
+    const { stderr } = await execFileAsync(path.join(directory, "node_modules/.bin/pageweft"), [
       input,
       "--output", output,
       "--toc", "--report", reportPath,
