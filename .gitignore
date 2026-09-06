@@ -7,3 +7,4 @@ artifacts/
 tmp/
 *.pdf
 .DS_Store
+.vercel/
