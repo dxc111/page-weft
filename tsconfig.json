@@ -14,5 +14,6 @@
     "declaration": true,
     "sourceMap": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", ".storybook/**/*.ts", "stories/**/*.ts"]
+  "include": ["src/**/*.ts", "build/**/*.ts", "tsup.config.ts", "test/**/*.ts", "docs/**/*.ts", "api/**/*.ts"],
+  "exclude": ["docs/dist", "docs/node_modules"]
 }
