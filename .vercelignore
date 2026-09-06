@@ -1,0 +1,12 @@
+node_modules/
+.pnpm-store/
+dist/
+docs/dist/
+storybook-static/
+.playwright-cli/
+artifacts/
+output/
+tmp/
+*.pdf
+.DS_Store
+.env*
