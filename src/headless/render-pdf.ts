@@ -1,74 +1,49 @@
 import { fileURLToPath } from "node:url"
 import { readFile, realpath } from "node:fs/promises"
 import path from "node:path"
-import puppeteer, { type BrowserContext, type HTTPRequest, type Metrics, type Page } from "puppeteer-core"
+import puppeteer, { type Browser, type BrowserContext, type HTTPRequest, type Metrics, type Page } from "puppeteer-core"
 import { assertSupportedChromium } from "../browser-support.js"
-import { paperSizeMm, type RenderRequest } from "../contract.js"
+import { paperSizeMm, normalizeRenderRequest, type RenderInput } from "../contract.js"
 import {
   decideFailures,
-  type FailurePolicy,
-  type FailureRecord,
-  type ResolvedFailure
+  FailurePolicyError,
+  type FailureRecord
 } from "../browser/failure-policy.js"
 import {
   preparationDocument,
-  type ScriptExecutionOptions,
   type StableSnapshot
 } from "../browser/source-preparation.js"
 import { findChromiumExecutable } from "./chromium.js"
-import { restoreTocError, type TocReport } from "../toc.js"
+import { restoreTocError } from "../toc.js"
 import { addTocOutline } from "./toc-outline.js"
+import { RenderTask } from "../render-task.js"
+import { snapshotExpression } from "../browser/snapshot.js"
+import { parseHeadlessOptions, type HeadlessPdfOptions } from "../render-options.js"
+export type { HeadlessPdfOptions } from "../render-options.js"
+import { RenderTimeoutError, restoreRenderError, type RenderPhase } from "../errors.js"
 
-export type PaginationReport = Readonly<{
-  pageCount: number
-  warnings: ReadonlyArray<string>
-  diagnostics?: unknown
-  toc?: TocReport
-}>
+import { parsePaginationReport, type PaginationReport } from "../pagination-report.js"
+export type { PaginationReport } from "../pagination-report.js"
 
 export type RenderOutput = Readonly<{
   bytes: Uint8Array
   report: PaginationReport
 }>
 
-export class HeadlessRenderTimeoutError extends Error {
-  constructor(readonly timeoutMs: number) {
-    super(`headless PDF 渲染超过 ${timeoutMs} ms`)
+export class HeadlessRenderTimeoutError extends RenderTimeoutError {
+  constructor(timeoutMs: number) {
+    super(timeoutMs)
     this.name = "HeadlessRenderTimeoutError"
   }
 }
 
-export type HeadlessPdfOptions = Readonly<{
-  executablePath?: string
-  allowRemoteResources?: boolean
-  timeoutMs?: number
-  signal?: AbortSignal
-  scripts?: ScriptExecutionOptions
-  failurePolicy?: FailurePolicy
-  failurePolicyTimeoutMs?: number
-  baseDirectory?: string
-}>
-
 const renderRuntimePath = fileURLToPath(new URL("./public/render.js", import.meta.url))
-
-const normalizeReport = (value: unknown): PaginationReport => {
-  if (!value || typeof value !== "object") return { pageCount: 0, warnings: [] }
-  const report = value as { pageCount?: unknown; warnings?: unknown; diagnostics?: unknown; toc?: TocReport }
-  return {
-    pageCount: typeof report.pageCount === "number" ? report.pageCount : 0,
-    warnings: Array.isArray(report.warnings)
-      ? report.warnings.filter((warning): warning is string => typeof warning === "string")
-      : [],
-    ...(report.diagnostics === undefined ? {} : { diagnostics: report.diagnostics }),
-    ...(report.toc ? { toc: report.toc } : {})
-  }
-}
 
 const withBrowserMetrics = (report: PaginationReport, metrics: Metrics, version: string): PaginationReport => ({
   ...report,
   diagnostics: {
-    ...(report.diagnostics && typeof report.diagnostics === "object" ? report.diagnostics : {}),
-    browser: { version, performance: metrics }
+    ...report.diagnostics,
+    browser: { version, performance: { ...metrics } }
   }
 })
 
@@ -133,31 +108,11 @@ const configurePage = async (
   page.setDefaultNavigationTimeout(timeoutMs)
   await page.setRequestInterception(true)
   const handle = requestHandler(allowRemote, baseDirectory)
-  page.on("request", (request) => void handle(request))
-}
-
-const applyResolutions = async (page: Page, resolutions: ReadonlyArray<ResolvedFailure>) => {
-  await page.evaluate((items) => {
-    for (const { failure, decision } of items) {
-      if (!failure.sourceRef || decision.action === "continue" || decision.action === "keep") continue
-      const node = [...document.querySelectorAll<HTMLElement>("[data-h2p-source-ref]")]
-        .find((element) => element.dataset.h2pSourceRef === failure.sourceRef)
-      if (!node) throw new Error(`找不到失败节点：${failure.sourceRef}`)
-      if (decision.action === "skip") {
-        node.remove()
-        continue
-      }
-      if (decision.action !== "replace") continue
-      const template = document.createElement("template")
-      template.innerHTML = decision.fragment.html
-      node.replaceWith(template.content)
-      if (decision.fragment.css) {
-        const style = document.createElement("style")
-        style.textContent = decision.fragment.css
-        document.head.append(style)
-      }
-    }
-  }, resolutions)
+  page.on("request", (request) => {
+    void handle(request).catch(async () => {
+      if (!request.isInterceptResolutionHandled()) await request.abort("failed").catch(() => undefined)
+    })
+  })
 }
 
 const prepareSource = async (
@@ -166,10 +121,13 @@ const prepareSource = async (
   options: HeadlessPdfOptions,
   timeoutMs: number
 ): Promise<Readonly<{ html: string; failures: ReadonlyArray<FailureRecord> }>> => {
-  if (!options.scripts?.enabled) return { html, failures: [] }
   const page = await context.newPage()
   try {
     await configurePage(page, options.allowRemoteResources === true, timeoutMs, options.baseDirectory)
+    if (!options.scripts?.enabled) {
+      await page.setJavaScriptEnabled(false)
+      return { html: await page.evaluate<[], () => string>(snapshotExpression(html)), failures: [] }
+    }
     const token = crypto.randomUUID()
     await page.setContent(preparationDocument(
       html,
@@ -185,20 +143,23 @@ const prepareSource = async (
         __H2P_PREPARATION_RESULT__?: StableSnapshot & { token: string }
       }).__H2P_PREPARATION_RESULT__
       return value?.token === expected ? value : undefined
-    }, { timeout: (options.scripts.timeoutMs ?? timeoutMs) + 1_000 }, token)
+    }, { timeout: (options.scripts.timeoutMs ?? 5_000) + 1_000 }, token)
     const snapshot = await handle.jsonValue() as StableSnapshot & { token: string }
     const resolutions = await decideFailures(
       snapshot.failures,
       options.failurePolicy,
-      options.failurePolicyTimeoutMs
+      options.failurePolicyTimeoutMs,
+      options.signal
     )
-    if (resolutions.some(({ failure }) => failure.sourceRef)) {
-      await page.setContent(snapshot.html, { waitUntil: "domcontentloaded", timeout: timeoutMs })
-      await applyResolutions(page, resolutions)
-    }
-    return {
-      html: resolutions.some(({ failure }) => failure.sourceRef) ? await page.content() : snapshot.html,
-      failures: resolutions.map(({ failure, decision }) => ({ ...failure, action: decision.action }))
+    // Snapshot and fallback application must not execute source event handlers.
+    await page.setJavaScriptEnabled(false)
+    try {
+      return {
+        html: await page.evaluate<[], () => string>(snapshotExpression(snapshot.html, resolutions)),
+        failures: resolutions.map(({ failure, decision }) => ({ ...failure, action: decision.action }))
+      }
+    } catch (error) {
+      throw new FailurePolicyError(error instanceof Error ? error.message : String(error))
     }
   } finally {
     await page.close()
@@ -206,38 +167,33 @@ const prepareSource = async (
 }
 
 export const renderPdf = async (
-  request: RenderRequest,
+  input: RenderInput,
   options: HeadlessPdfOptions = {}
 ): Promise<RenderOutput> => {
+  const startedAt = performance.now()
+  const request = normalizeRenderRequest(input)
+  options = parseHeadlessOptions(options)
   const timeoutMs = options.timeoutMs ?? 30_000
-  if (options.signal?.aborted) throw options.signal.reason ?? new Error("渲染已中止")
-  const browser = await puppeteer.launch({
-    executablePath: await findChromiumExecutable(options.executablePath),
-    headless: true,
-    args: ["--no-first-run", "--no-default-browser-check", "--disable-background-networking"]
-  })
-  const browserVersion = await browser.version()
+  const task = new RenderTask(timeoutMs, new HeadlessRenderTimeoutError(timeoutMs), options.signal, startedAt)
+  let browser: Browser | undefined
+  let phase: RenderPhase = "launch"
   try {
+    const executablePath = await task.wait(() => findChromiumExecutable(options.executablePath))
+    browser = await task.wait(() => puppeteer.launch({
+      executablePath, headless: true, timeout: task.remainingMs, signal: task.signal,
+      args: ["--no-first-run", "--no-default-browser-check", "--disable-background-networking"]
+    }), (late) => late.close())
+    const browserVersion = await task.wait(() => browser!.version())
     assertSupportedChromium(browserVersion)
-  } catch (error) {
-    await browser.close().catch(() => undefined)
-    throw error
-  }
-  let timedOut = false
-  const timeout = globalThis.setTimeout(() => {
-    timedOut = true
-    void browser.close()
-  }, timeoutMs)
-  const abort = () => void browser.close()
-  options.signal?.addEventListener("abort", abort, { once: true })
-  try {
-    const context = await browser.createBrowserContext()
-    const prepared = await prepareSource(context, request.html, options, timeoutMs)
-    const page = await context.newPage()
-    await configurePage(page, options.allowRemoteResources === true, timeoutMs, options.baseDirectory)
+    const context = await task.wait(() => browser!.createBrowserContext(), (late) => late.close())
+    phase = "prepare"
+    const prepared = await task.wait(() => prepareSource(context, request.html, { ...options, signal: task.signal }, task.remainingMs))
+    phase = "layout"
+    const page = await task.wait(() => context.newPage(), (late) => late.close())
+    await configurePage(page, options.allowRemoteResources === true, task.remainingMs, options.baseDirectory)
     await page.setContent("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>", {
       waitUntil: "domcontentloaded",
-      timeout: timeoutMs
+      timeout: task.remainingMs, signal: task.signal
     })
     await page.emulateMediaType("print")
     if (options.baseDirectory) {
@@ -251,13 +207,22 @@ export const renderPdf = async (
     await page.waitForFunction(() => typeof (globalThis as typeof globalThis & {
       renderForPdf?: unknown
     }).renderForPdf === "function")
-    const reportValue = await page.evaluate(async (input) => {
+    const rendered = await task.wait(() => page.evaluate(async (input) => {
       const render = (globalThis as typeof globalThis & {
         renderForPdf: (value: typeof input) => Promise<unknown>
       }).renderForPdf
-      return render(input)
-    }, { ...request, html: prepared.html })
-    const coreReport = normalizeReport(reportValue)
+      try {
+        return { ok: true as const, report: await render(input) }
+      } catch (error) {
+        // CDP derives Error names from constructor names, which minification changes.
+        if (error instanceof Error) return {
+          ok: false as const, error: { name: error.name, message: error.message, stack: error.stack }
+        }
+        throw error
+      }
+    }, { ...request, html: prepared.html }))
+    if (!rendered.ok) throw restoreTocError(rendered.error)
+    const coreReport = parsePaginationReport(rendered.report)
     const report = withBrowserMetrics({
       ...coreReport,
       warnings: [
@@ -265,33 +230,31 @@ export const renderPdf = async (
         ...prepared.failures.map((failure) => `${failure.code} 已按 ${failure.action} 继续`)
       ],
       diagnostics: {
-        ...(coreReport.diagnostics && typeof coreReport.diagnostics === "object" ? coreReport.diagnostics : {}),
+        ...coreReport.diagnostics,
         preparation: { failures: prepared.failures }
       }
     }, await page.metrics(), browserVersion)
     const [baseWidth, baseHeight] = paperSizeMm[request.format]
+    phase = "export"
     const [width, height] = request.landscape ? [baseHeight, baseWidth] : [baseWidth, baseHeight]
-    let bytes = await page.pdf({
+    let bytes = await task.wait(() => page.pdf({
       width: `${width}mm`,
       height: `${height}mm`,
       printBackground: request.printBackground,
       preferCSSPageSize: true,
-      margin: { top: 0, right: 0, bottom: 0, left: 0 }
-    })
+      margin: { top: 0, right: 0, bottom: 0, left: 0 }, timeout: task.remainingMs
+    }))
     if (report.toc?.entries.length) {
-      const diagnostics = report.diagnostics as { pageGeometry: Parameters<typeof addTocOutline>[4] }
-      bytes = await addTocOutline(bytes, page, report.toc, report.pageCount, diagnostics.pageGeometry)
+      bytes = await task.wait(() => addTocOutline(bytes, page, report.toc!, report.pageCount, report.diagnostics.pageGeometry))
     }
     await context.close()
-    if (timedOut) throw new HeadlessRenderTimeoutError(timeoutMs)
-    if (options.signal?.aborted) throw options.signal.reason ?? new Error("渲染已中止")
+    task.check()
     return { bytes, report }
   } catch (error) {
-    if (timedOut) throw new HeadlessRenderTimeoutError(timeoutMs)
-    throw restoreTocError(error)
+    if (task.signal.aborted) throw task.signal.reason
+    throw restoreRenderError(restoreTocError(error), phase)
   } finally {
-    globalThis.clearTimeout(timeout)
-    options.signal?.removeEventListener("abort", abort)
-    await browser.close().catch(() => undefined)
+    task.finish()
+    await browser?.close().catch(() => undefined)
   }
 }
