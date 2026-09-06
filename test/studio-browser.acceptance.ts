@@ -205,6 +205,38 @@ describe("static browser studio", () => {
     response.end(await readFile(path.join(projectDirectory, file[0])))
   })
 
+  it("settles superseded and destroyed renders while their iframe is loading", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.goto(url)
+      const result = await page.evaluate(async () => {
+        const entry = "/browser.js"
+        const { PaginatedView } = await import(entry)
+        const container = document.createElement("div")
+        document.body.append(container)
+        const view = new PaginatedView(container)
+        const request = { source: "<p>latest</p>", css: "", format: "A4", landscape: false, marginMm: 14, oversizeMode: "scale" }
+        const outcomes = []
+        for (const action of ["supersede", "destroy"]) {
+          let second: Promise<unknown> | undefined
+          const observer = new MutationObserver(() => {
+            if (!container.querySelector("iframe")) return
+            observer.disconnect()
+            if (action === "destroy") view.destroy()
+            else second = view.render(request)
+          })
+          observer.observe(container, { childList: true })
+          const first = view.render(request).then(() => "resolved", (error: Error) => error.name)
+          outcomes.push(await Promise.race([first, new Promise((resolve) => setTimeout(() => resolve("pending"), 1000))]))
+          await second
+          view.destroy()
+        }
+        return outcomes
+      })
+      assert.deepEqual(result, ["PaginatedViewSupersededError", "PaginatedViewSupersededError"])
+    } finally { await page.close() }
+  })
+
   before(async () => {
     browser = await puppeteer.launch({
       executablePath: await chromiumExecutable(),

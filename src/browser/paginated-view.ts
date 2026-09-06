@@ -1,24 +1,25 @@
-import type { RenderRequest } from "../contract.js"
+import { InputError, normalizeRenderRequest, type RenderInput } from "../contract.js"
 import { assertSupportedChromium } from "../browser-support.js"
-import type { OversizeMode, PaperFormat } from "../render-model.js"
 import type { PaginationReport } from "./pagination/paginator.js"
 import { browserRuntimeKey, type BrowserRuntimeWindow } from "./browser-protocol.js"
 import { handlePreparationFailures, type FailurePolicy } from "./failure-policy.js"
 import browserRuntimeSource from "./runtime-source.js"
 import { prepareSourceHtml, type ScriptExecutionOptions } from "./source-preparation.js"
-import { restoreTocError, type TocOptions } from "../toc.js"
+import { restoreTocError } from "../toc.js"
+import { RenderTask } from "../render-task.js"
+import { PageweftError, RenderTimeoutError, restoreRenderError } from "../errors.js"
+import { parsePaginationReport } from "../pagination-report.js"
+import { resolveRenderOptions, type RenderOptions } from "../render-options.js"
+import { waitForLoad } from "./load-event.js"
 
 export type PaginatedViewSource = string | Element | DocumentFragment
-export type PaginatedViewRequest = Readonly<{
+export type PaginatedViewRequest = Omit<RenderInput, "html" | "printBackground"> & Readonly<{
   source: PaginatedViewSource
-  css: string
-  format: PaperFormat
-  landscape: boolean
-  marginMm: number
-  oversizeMode: OversizeMode
-  toc?: boolean | TocOptions
+  /** @deprecated Pass scripts in render's second argument. */
   scripts?: ScriptExecutionOptions
+  /** @deprecated Pass failurePolicy in render's second argument. */
   failurePolicy?: FailurePolicy
+  /** @deprecated Pass failurePolicyTimeoutMs in render's second argument. */
   failurePolicyTimeoutMs?: number
 }>
 
@@ -34,27 +35,25 @@ export type PaginatedViewResult = Readonly<{
   frame: HTMLIFrameElement
 }>
 
-export class PaginatedViewSupersededError extends Error {
+export class PaginatedViewSupersededError extends PageweftError {
   constructor() {
-    super("浏览器分页已被更新的 render 请求取代")
+    super("RENDER_SUPERSEDED", "render", "浏览器分页已被更新的 render 请求取代")
     this.name = "PaginatedViewSupersededError"
   }
 }
 
 const htmlFrom = (source: PaginatedViewSource) => {
   if (typeof source === "string") return source
-  if (source instanceof Element) return source.outerHTML
+  if (source && source.nodeType === 1 && "outerHTML" in source) return source.outerHTML
+  if (!source || source.nodeType !== 11 || typeof source.cloneNode !== "function") {
+    throw new InputError({ message: "source 必须是 HTML 字符串、Element 或 DocumentFragment", issues: [{ path: ["source"], message: "无效内容" }] })
+  }
   const container = document.createElement("div")
   container.append(source.cloneNode(true))
   return container.innerHTML
 }
 
-const waitForFrame = (frame: HTMLIFrameElement) => new Promise<void>((resolve, reject) => {
-  frame.addEventListener("load", () => resolve(), { once: true })
-  frame.addEventListener("error", () => reject(new Error("浏览器视图 iframe 加载失败")), { once: true })
-})
-
-const loadRuntime = async (frame: HTMLIFrameElement) => {
+const loadRuntime = async (frame: HTMLIFrameElement, signal: AbortSignal) => {
   const frameDocument = frame.contentDocument
   const frameWindow = frame.contentWindow as BrowserRuntimeWindow | null
   if (!frameDocument || !frameWindow) throw new Error("无法访问浏览器视图 iframe")
@@ -62,10 +61,7 @@ const loadRuntime = async (frame: HTMLIFrameElement) => {
   const script = frameDocument.createElement("script")
   script.type = "module"
   script.src = runtimeUrl
-  const loaded = new Promise<void>((resolve, reject) => {
-    script.addEventListener("load", () => resolve(), { once: true })
-    script.addEventListener("error", () => reject(new Error("无法加载内嵌浏览器运行时")), { once: true })
-  })
+  const loaded = waitForLoad(script, signal, "无法加载内嵌浏览器运行时")
   frameDocument.head.append(script)
   try {
     await loaded
@@ -77,17 +73,13 @@ const loadRuntime = async (frame: HTMLIFrameElement) => {
   return runtime
 }
 
-const duration = (report: PaginationReport) => {
-  const value = report.diagnostics.performance
-  if (!value || typeof value !== "object" || !("totalMs" in value)) return 0
-  return typeof value.totalMs === "number" ? value.totalMs : 0
-}
-
 export class PaginatedView {
   readonly #container: Element
   readonly #options: PaginatedViewOptions
   #frame: HTMLIFrameElement | undefined
+  #resize: ResizeObserver | undefined
   #revision = 0
+  #task: RenderTask | undefined
 
   constructor(container: Element, options: PaginatedViewOptions = {}) {
     assertSupportedChromium(navigator.userAgent)
@@ -95,41 +87,47 @@ export class PaginatedView {
     this.#options = options
   }
 
-  async render(request: PaginatedViewRequest): Promise<PaginatedViewResult> {
+  async render(request: PaginatedViewRequest, options: RenderOptions = {}): Promise<PaginatedViewResult> {
+    const startedAt = performance.now()
+    if (!request || typeof request !== "object") throw new InputError({ message: "渲染请求必须是对象" })
+    const { source, scripts, failurePolicy, failurePolicyTimeoutMs, ...layout } = request
+    const execution = resolveRenderOptions({
+      ...(scripts === undefined ? {} : { scripts }),
+      ...(failurePolicy === undefined ? {} : { failurePolicy }),
+      ...(failurePolicyTimeoutMs === undefined ? {} : { failurePolicyTimeoutMs })
+    }, options)
+    const input = normalizeRenderRequest({ ...layout, html: htmlFrom(source), printBackground: true })
+    this.#task?.cancel(new PaginatedViewSupersededError())
+    const timeoutMs = execution.timeoutMs ?? 30_000
+    const task = new RenderTask(timeoutMs, new RenderTimeoutError(timeoutMs), execution.signal, startedAt)
+    this.#task = task
     const revision = ++this.#revision
-    this.#removeFrame()
+    let frame: HTMLIFrameElement | undefined
     const current = () => {
+      task.check()
       if (revision !== this.#revision) throw new PaginatedViewSupersededError()
     }
     try {
-      const prepared = await prepareSourceHtml(htmlFrom(request.source), request.scripts)
+      const prepared = await task.wait(() => prepareSourceHtml(input.html, execution.scripts, task.signal))
       current()
-      const snapshot = await handlePreparationFailures(
-        prepared,
-        request.failurePolicy,
-        request.failurePolicyTimeoutMs
-      )
+      const snapshot = await task.wait(() => handlePreparationFailures(
+        prepared, execution.failurePolicy, execution.failurePolicyTimeoutMs, task.signal
+      ))
       current()
-      const {
-        source: _source,
-        scripts: _scripts,
-        failurePolicy: _failurePolicy,
-        failurePolicyTimeoutMs: _failurePolicyTimeoutMs,
-        ...layout
-      } = request
-      const frame = document.createElement("iframe")
+      frame = document.createElement("iframe")
       frame.title = this.#options.title ?? "HTML 分页视图"
-      frame.style.cssText = "display:block;width:100%;min-height:480px;border:0"
+      frame.style.cssText = `display:block;width:${this.#container.clientWidth}px;min-height:480px;border:0;position:absolute;left:-100000px;visibility:hidden`
+      frame.setAttribute("aria-hidden", "true")
+      frame.tabIndex = -1
       frame.srcdoc = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>"
-      const ready = waitForFrame(frame)
-      this.#container.replaceChildren(frame)
-      this.#frame = frame
+      const ready = waitForLoad(frame, task.signal, "浏览器视图 iframe 加载失败")
+      this.#container.append(frame)
       await ready
       current()
-      const runtime = await loadRuntime(frame)
+      const runtime = await loadRuntime(frame, task.signal)
       current()
-      const renderRequest: RenderRequest = { ...layout, html: snapshot.html, printBackground: true }
-      const coreReport = await runtime.render(renderRequest)
+      const renderRequest = { ...input, html: snapshot.html }
+      const coreReport = parsePaginationReport(await task.wait(() => runtime.render(renderRequest)))
       current()
       const report: PaginationReport = {
         ...coreReport,
@@ -144,27 +142,50 @@ export class PaginatedView {
       }
       const frameDocument = frame.contentDocument
       if (!frameDocument) throw new Error("分页后无法访问浏览器视图")
-      frame.style.height = `${Math.ceil(frameDocument.documentElement.scrollHeight)}px`
+      frame.style.cssText = `display:block;width:100%;min-height:480px;border:0;height:${Math.ceil(frameDocument.documentElement.scrollHeight)}px`
+      frame.removeAttribute("aria-hidden")
+      frame.removeAttribute("tabindex")
+      // Moving a loaded iframe would recreate its browsing context. Remove its siblings instead.
+      for (const child of [...this.#container.childNodes]) if (child !== frame) child.remove()
+      this.#frame = frame
+      this.#resize?.disconnect()
+      // TOC expansion and host resizing can change the canvas after its first measurement.
+      const visibleFrame = frame
+      const resize = () => {
+        const scrollbar = visibleFrame.contentWindow!.innerHeight - frameDocument.documentElement.clientHeight
+        visibleFrame.style.height = `${Math.ceil(frameDocument.body.getBoundingClientRect().height) + scrollbar}px`
+      }
+      this.#resize = new ResizeObserver(resize)
+      this.#resize.observe(frameDocument.body)
+      resize()
       const pages = [...frameDocument.querySelectorAll<HTMLElement>(".h2p-page")]
       return Object.freeze({
         pageCount: report.pageCount,
         pages: Object.freeze(pages),
-        durationMs: duration(report),
+        durationMs: report.diagnostics.performance.totalMs,
         report,
         frame
       })
     } catch (error) {
+      frame?.remove()
+      if (this.#frame === frame) this.#frame = undefined
       if (revision !== this.#revision) throw new PaginatedViewSupersededError()
-      throw restoreTocError(error)
+      throw restoreRenderError(restoreTocError(error), "layout")
+    } finally {
+      task.finish()
+      if (this.#task === task) this.#task = undefined
     }
   }
 
   destroy() {
+    this.#task?.cancel(new PaginatedViewSupersededError())
     this.#revision += 1
     this.#removeFrame()
   }
 
   #removeFrame() {
+    this.#resize?.disconnect()
+    this.#resize = undefined
     this.#frame?.remove()
     this.#frame = undefined
   }
