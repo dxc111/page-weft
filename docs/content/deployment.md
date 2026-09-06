@@ -71,7 +71,14 @@ HTML / CSS 不设内容大小上限，外部样式表按文档顺序全部导入
 
 在 Vercel 中导入私有仓库 `dxc111/page-weft`，项目名使用 `page-weft`，Root Directory 保持仓库根目录，Node.js 选择 24.x。
 
-根目录 `vercel.json` 已设置 `pnpm run build:docs` 和输出目录 `docs/dist/public`。`api/source.ts` 复用文档站的网址读取接口，由 Vercel Node Function 提供 `/api/source`；不需要运行常驻 `server.mjs`，也不需要 API 密钥。生产分支为 `main`，推送后由 Git 集成自动构建。
+根目录 `vercel.json` 已设置 `pnpm run build:docs` 和输出目录 `docs/dist/public`。`api/source.ts` 复用文档站的网址读取接口，由 Vercel Node Function 提供 `/api/source`；不需要运行常驻 `server.mjs`，也不需要 API 密钥。生产分支为 `main`，连接 Git 集成后可在推送时自动构建。
+
+已登录 Vercel CLI 时，也可从仓库根目录发布已提交的版本：
+
+```bash
+pnpm dlx vercel link --project page-weft
+pnpm dlx vercel deploy --prod
+```
 
 本站不在 Vercel 内启动 Chromium；排版预览在访问者浏览器中完成，Node / CLI PDF 导出仍在开发者自己的环境执行。网址导入受 Vercel 平台的函数时长与响应大小约束，超大网页可改为粘贴 HTML，或部署独立 Node 服务。
 
