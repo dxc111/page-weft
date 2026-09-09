@@ -138,4 +138,79 @@ describe("desktop document contract", () => {
     } finally { await printPage.close() }
   })
 
+  it("reports unreadable content and failed resources with public errors while retaining the previous preview", async () => {
+    const result = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView, PageweftError } = await import(entry) as typeof import("../src/index.js")
+      const view = new PaginatedView(document.querySelector("#preview")!)
+      try {
+        const first = await view.render({ source: "<p>Retain me</p>" })
+        const errors = []
+        for (const request of [
+          { source: '<svg width="2000" height="2000"></svg>', oversizeMode: "error" as const },
+          { source: '<svg width="2000" height="2000"></svg>', minScale: .8 },
+          { source: '<img src="data:image/png;base64,broken">', resourceMode: "error" as const },
+          { source: '<link rel="stylesheet" href="missing.css"><p>Body</p>', resourceMode: "error" as const },
+          { source: '<p>Body</p>', css: '@import "missing.css";', resourceMode: "error" as const },
+          { source: '<p>Body</p>', pageTemplate: { header: '<div style="height:200mm">Too tall</div>' } }
+        ]) {
+          try { await view.render(request) }
+          catch (error) { errors.push(error instanceof PageweftError ? error.code : "unknown") }
+        }
+        return { errors, retained: first.frame.isConnected, frames: document.querySelectorAll("iframe").length }
+      } finally { view.destroy() }
+    })
+    assert.deepEqual(result, { errors: ["CONTENT_OVERSIZE", "CONTENT_OVERSIZE", "RESOURCE_FAILED", "RESOURCE_FAILED", "RESOURCE_FAILED", "CONTENT_OVERSIZE"],
+      retained: true, frames: 1 })
+  })
+
+  it("prints the default template with TOC links and print-media styles intact", async () => {
+    const snapshot = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView } = await import(entry) as typeof import("../src/index.js")
+      const view = new PaginatedView(document.querySelector("#preview")!)
+      try {
+        const result = await view.render({ source: '<h1 id="target">Title</h1><p>Body</p>', toc: true,
+          css: '@page{size:A5;margin:15mm}@media screen{h1{height:500mm}}@media print{h1{height:20mm}}' })
+        return result.printDocument
+      } finally { view.destroy() }
+    })
+    const printPage = await browser.newPage()
+    try {
+      await printPage.goto(`data:text/html;charset=utf-8,${encodeURIComponent(snapshot.html)}`)
+      await printPage.emulateMediaType("print")
+      const bytes = await printPage.pdf({ preferCSSPageSize: true })
+      const { completePdf } = await nodeLibrary()
+      const pdf = await PDFDocument.load(await completePdf(bytes, snapshot))
+      assert.equal(pdf.getPageCount(), 2)
+      assert.ok(pdf.catalog.has(PDFName.of("Dests")), "printed TOC must retain internal destinations")
+    } finally { await printPage.close() }
+  })
+
+  it("splits tall text cells without shrinking, dropping text or repeating source IDs", async () => {
+    const result = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView } = await import(entry) as typeof import("../src/index.js")
+      const view = new PaginatedView(document.querySelector("#preview")!)
+      try {
+        const content = "中文🧑‍💻 cell content ".repeat(220)
+        const rendered = await view.render({ format: "A5", marginMm: 20, oversizeMode: "error",
+          source: `<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr id="row"><td id="short">Short</td><td id="long"><strong>${content}</strong></td></tr><tr><td>END_A</td><td>END_B</td></tr></tbody><tfoot><tr><td colspan="2">Footer</td></tr></tfoot></table>`,
+          css: 'table{width:100%;table-layout:fixed;border-collapse:collapse}td,th{border:1px solid;padding:2mm;font:14px/20px sans-serif;overflow-wrap:anywhere}' })
+        const doc = rendered.frame.contentDocument!
+        const ids = [...doc.querySelectorAll("[id]")].map((node) => node.id)
+        return { pages: rendered.pageCount,
+          text: [...doc.querySelectorAll("tbody")].map((body) => body.textContent).join(""),
+          expected: `Short${content}END_AEND_B`, idsUnique: new Set(ids).size === ids.length,
+          footerCount: doc.querySelectorAll("tfoot").length,
+          overflow: rendered.report.diagnostics.pageOverflow.count, warnings: rendered.report.warnings }
+      } finally { view.destroy() }
+    })
+    assert.ok(result.pages > 2)
+    assert.equal(result.text, result.expected)
+    assert.equal(result.idsUnique, true)
+    assert.equal(result.footerCount, 1)
+    assert.equal(result.overflow, 0)
+    assert.deepEqual(result.warnings, [])
+  })
 })
