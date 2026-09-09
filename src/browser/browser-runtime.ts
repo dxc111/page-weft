@@ -2,6 +2,7 @@ import type { PaginationReport } from "./pagination/paginator.js"
 import { paginate } from "./pagination/toc-pagination.js"
 import { browserRuntimeKey, type BrowserRuntimeWindow } from "./browser-protocol.js"
 import { addTocNavigation } from "./toc-navigation.js"
+import { applyPageTemplate } from "./page-template.js"
 
 const decorateView = (report: PaginationReport) => {
   const geometry = report.diagnostics.pageGeometry
@@ -32,6 +33,7 @@ const runtimeWindow = globalThis as typeof globalThis & BrowserRuntimeWindow
 runtimeWindow[browserRuntimeKey] = Object.freeze({
   render: async (request) => {
     const report = await paginate(request)
+    await applyPageTemplate(request, report)
     decorateView(report)
     if (report.toc) addTocNavigation(report.toc.entries)
     return report
