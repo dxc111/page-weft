@@ -2,6 +2,25 @@
 
 > 基线日期：2026-09-01。目标是从 Paged.js、Vivliostyle 与 W3C 规范提炼实现需求，不把任一上游的行为自动视为规范。当前状态来自本仓库实现、Chrome 冒烟、PDF 文本提取与逐页渲染核验。
 
+## Desktop 接入基线（2026-09-09）
+
+以下是从 Lattics 导出场景提炼的交付优先级；后面的通用 CSS 能力表继续记录长线能力，不把所有专业出版能力作为 Desktop 替换前提。接口及兼容边界见 [Desktop 接入](desktop-integration.md)。
+
+| 优先级 | 需求 | 当前实现与验收入口 |
+| --- | --- | --- |
+| 接入必需 | 同一排版结果预览、打印，宿主无需另启系统 Chrome | `printDocument` + `completePdf()`；验证销毁视图后仍能打印、页数和纸型匹配、书签位置 |
+| 接入必需 | Logo/文字页眉、格式化页号/总页数、封面覆盖 | `pageTemplate` DOM 模板；独立于原生 margin boxes，资源/高度失败明确报错 |
+| 接入必需 | 标题与相邻内容保持同页 | before/after avoid 整组试排；forced break 优先，超页整组有降级 decision |
+| 接入必需 | 不插入目录页也生成书签；保留项目元数据层级 | 独立 `outline`，selector/titleAttribute/levelAttribute，与可见目录分别配置 |
+| 内容保真 | Canvas、普通表单当前值、完整文档上下文 | 共享渲染快照；Canvas 转 PNG；class/style/lang/dir 跨 TOC 重排保留 |
+| 内容保真 | 超高文本单元格跨页且保持可读 | 复用字素切片；跨行合并与嵌入对象走 oversize 策略；minScale/error 阻止不可读结果 |
+| 内容保真 | 离线图片/字体与严格资源失败 | baseUrl/baseDirectory；resourceMode:error；外部 CSS 必须由调用方内联 |
+| 已有基础 | 页底脚注、续页、目录收敛、取消与失败保留旧预览 | 保持现有回归；续页提示可通过 CSS 变量本地化 |
+| 集成验收 | Lattics 自定义协议、KaTeX、分析表、真实长项目 | 仍需在真实打包 Electron 上验证；Chrome 测试不替代该证据 |
+| 后续需求 | EPUB、完整命名页、裁切标记、真正增量布局 | 需要具体产品需求后再安排，不作为当前接入前提 |
+
+本次能力验收集中在 `test/desktop-dx.acceptance.ts`，并纳入常规 browser gate。下表旧状态中的 P0-06、P0-08、P0-10、P1-04、P2-06、P2-07 以本节和实际源码为准；固定模板不等于通用 running-content 实现，纯文本 cell 拆分不等于所有复杂单元格可拆。
+
 ## 1. 判定口径
 
 - 上游状态：✅ 官方文档/支持表明确支持；◐ 只支持子集、依赖浏览器，或“旧支持表与当前源码”冲突；❌ 官方明确写明不支持；? 官方材料未作承诺，不能推断为支持。
