@@ -1,6 +1,6 @@
 import { PaginatedView, PageweftError, type PaginatedViewRequest, type PaginationReport, type PaperFormat } from "../../../src/index.js"
 import { integrationCode } from "./code.js"
-import { playgroundExamples } from "./examples.js"
+import { playgroundExamples, type PlaygroundExample } from "./examples.js"
 import { playgroundTemplate } from "./template.js"
 import { bindTabs } from "./tabs.js"
 import { importWebpage } from "./url-source.js"
@@ -8,7 +8,7 @@ import "./playground.css"
 import "./workspace.css"
 import "./responsive.css"
 
-type PlaygroundDraft = { input: PaginatedViewRequest; example: string; url: string; urlMode: boolean; importedUrl: string }
+type PlaygroundDraft = { input: PaginatedViewRequest; prepareSource?: PlaygroundExample["prepareSource"]; example: string; url: string; urlMode: boolean; importedUrl: string }
 
 export const createPlayground = (draft?: PlaygroundDraft) => {
   const element = document.createElement("main")
@@ -79,10 +79,12 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   const listeners = new AbortController()
   const downloads = new Map<string, ReturnType<typeof setTimeout>>()
   let renderedInput = ""
+  let preset: PaginatedViewRequest = { source: "" }
+  let prepareSource: PlaygroundExample["prepareSource"]
 
   const request = (): PaginatedViewRequest => ({
-    source: html.value, css: css.value, format: format.value as PaperFormat,
-    marginMm: Number(margin.value), landscape: landscape.checked, toc: toc.checked
+    ...preset, source: html.value, css: css.value, format: format.value as PaperFormat,
+    marginMm: Number(margin.value), landscape: landscape.checked, toc: toc.checked ? preset.toc || true : false
   })
   const updateDirty = () => {
     find("[data-paper-summary]").textContent = `${format.value}${landscape.checked ? " 横向" : ""} · ${margin.value} mm`
@@ -99,7 +101,7 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   }
   const updateCode = () => {
     const environment = target.value === "node" ? "node" : "browser"
-    code.value = integrationCode(request(), environment)
+    code.value = integrationCode(request(), environment, prepareSource)
     find("[data-code-note]").textContent = environment === "node"
       ? "安装 Pageweft 后保存为 render.mjs，运行 node render.mjs。需要本机 Chrome / Chromium。"
       : "安装 Pageweft 后放入支持 npm 导入的前端项目，并提供 #preview 容器。"
@@ -130,7 +132,13 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
     updateCode()
     try {
       view ??= new PaginatedView(find("[data-preview]"))
-      const result = await view.render(input, { signal: controller.signal, timeoutMs: 0 })
+      let source = input.source
+      if (prepareSource) {
+        const document = new DOMParser().parseFromString(String(source), 'text/html')
+        prepareSource(document)
+        source = document.documentElement
+      }
+      const result = await view.render({ ...input, source }, { signal: controller.signal, timeoutMs: 0 })
       if (disposed || current !== revision) return
       completed = true
       renderedInput = JSON.stringify(input)
@@ -168,6 +176,8 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   }
   const restore = () => {
     const example = playgroundExamples.find(({ id }) => id === sample.value) ?? playgroundExamples[0]!
+    preset = example.request
+    prepareSource = example.prepareSource
     html.value = example.request.source
     css.value = example.request.css ?? ""
     format.value = example.request.format ?? "A4"
@@ -262,12 +272,16 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
         if (disposed || controller.signal.aborted) return
         html.value = source.html
         css.value = source.css
+        preset = { source: source.html }
+        prepareSource = undefined
+        toc.checked = false
         importedUrl = source.url
         updateUrl()
         const note = find("[data-url-note]")
         note.textContent = `已导入 ${new URL(source.url).hostname}${source.warnings.length ? ` · ${source.warnings.join("；")}` : ""}`
         note.title = `${source.url}${source.warnings.length ? `；${source.warnings.join("；")}` : ""}`
         find("[data-example-title]").textContent = "导入的网页"
+        find("[data-hint]").textContent = "已读取网页内容与样式，可继续编辑后预览。"
         element.querySelectorAll("[data-preset]").forEach((button) => button.setAttribute("aria-pressed", "false"))
         updateCode(); updateLines(); updateDirty()
         find<HTMLButtonElement>('[data-mobile="result"]').click()
@@ -340,6 +354,8 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   if (draft) {
     sample.value = draft.example
     restore()
+    preset = draft.input
+    prepareSource = draft.prepareSource
     html.value = String(draft.input.source)
     css.value = draft.input.css ?? ""
     format.value = draft.input.format ?? "A4"
@@ -353,7 +369,7 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
     if (draft.urlMode) find<HTMLButtonElement>('[data-input-mode="url"]').click()
     updateCode(); updateLines(); updateDirty()
   }
-  return { element, run, draft: (): PlaygroundDraft => ({ input: request(), example: sample.value,
+  return { element, run, draft: (): PlaygroundDraft => ({ input: request(), prepareSource, example: sample.value,
     url: find<HTMLInputElement>("[data-url]").value, urlMode: !find("[data-url-form]").hidden, importedUrl }), destroy: () => {
     disposed = true
     revision++

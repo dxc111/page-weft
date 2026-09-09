@@ -11,6 +11,7 @@ export type PlaygroundExample = Readonly<{
   summary: string
   description: string
   request: PaginatedViewRequest & { source: string }
+  prepareSource?: (source: Document) => void
 }>
 
 const css = `body { font: 14px/1.8 system-ui, sans-serif; color: #243c3d; }
