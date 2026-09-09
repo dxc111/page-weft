@@ -11,6 +11,7 @@ import { PageweftError, RenderTimeoutError, restoreRenderError } from "../errors
 import { parsePaginationReport } from "../pagination-report.js"
 import { resolveRenderOptions, type RenderOptions } from "../render-options.js"
 import { waitForLoad } from "./load-event.js"
+import { cloneRenderedTree } from "./rendered-snapshot.js"
 
 export type PaginatedViewSource = string | Element | DocumentFragment
 export type PaginatedViewRequest = Omit<RenderInput, "html" | "printBackground"> & Readonly<{
@@ -44,12 +45,16 @@ export class PaginatedViewSupersededError extends PageweftError {
 
 const htmlFrom = (source: PaginatedViewSource) => {
   if (typeof source === "string") return source
-  if (source && source.nodeType === 1 && "outerHTML" in source) return source.outerHTML
+  if (source && source.nodeType === 1 && "outerHTML" in source) {
+    try { return cloneRenderedTree(source).outerHTML }
+    catch (cause) { throw new PageweftError("PREPARATION_FAILED", "prepare", "无法捕获输入元素的渲染状态；请使用同源 Canvas 或静态图片", { cause }) }
+  }
   if (!source || source.nodeType !== 11 || typeof source.cloneNode !== "function") {
     throw new InputError({ message: "source 必须是 HTML 字符串、Element 或 DocumentFragment", issues: [{ path: ["source"], message: "无效内容" }] })
   }
   const container = document.createElement("div")
-  container.append(source.cloneNode(true))
+  try { container.append(cloneRenderedTree(source)) }
+  catch (cause) { throw new PageweftError("PREPARATION_FAILED", "prepare", "无法捕获输入片段的渲染状态", { cause }) }
   return container.innerHTML
 }
 

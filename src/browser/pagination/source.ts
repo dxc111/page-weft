@@ -72,6 +72,10 @@ const sourceFrom = (html: string) => {
     return style.media ? `@media ${style.media} { ${css} }` : css
   }).join("\n")
   sanitizeSnapshot(parsed)
+  for (const [target, original] of [[document.documentElement, parsed.documentElement], [document.body, parsed.body]]) {
+    for (const attribute of [...target!.attributes]) target!.removeAttribute(attribute.name)
+    for (const attribute of original!.attributes) target!.setAttribute(attribute.name, attribute.value)
+  }
   parsed.querySelectorAll("link, style").forEach((node) => node.remove())
   const source = document.createElement("main")
   source.className = "h2p-source"
