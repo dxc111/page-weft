@@ -54,6 +54,8 @@ v1 固定以下边界：
 
 ### Source Preparation
 
+Element、DocumentFragment 与脚本输出共用 `rendered-snapshot.ts` 捕获 Canvas/表单状态。完整文档属性在每轮分页时恢复，避免 TOC 重排丢失 class、lang 或 dir。
+
 脚本默认关闭。启用后，浏览器端使用没有 `allow-same-origin` 的 sandbox iframe，Node 端使用独立 Chromium 准备页面；两端运行同一准备协议：
 
 1. 注册脚本异常、Promise rejection、资源失败和 ready timeout；
@@ -79,6 +81,8 @@ Failure Policy 属于宿主代码，而不是分页内核的隐式全局 hook。
 节点动作要求稳定 `sourceRef`；Document Failure 只能 abort/continue。策略具有独立超时，策略异常或无效返回值会终止任务。fallback 只应用一轮，不执行脚本，也不会递归进入 Failure Policy。
 
 ### Pagination Kernel
+
+Desktop 接入增加两条明确的输出路径：`PaginatedViewResult.printDocument` 固定已排版 HTML/CSS 与目标位置；Node 的 `completePdf()` 校验宿主打印的 PDF 并写书签。独立 `renderPdf()` 仍管理自己的 Chromium。页边距模板由 browser/headless 共用，不在宿主各实现一份。
 
 `src/browser/pagination/` 是核心深模块。它在真实 Chromium layout 中负责：
 
