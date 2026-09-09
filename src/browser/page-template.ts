@@ -1,0 +1,94 @@
+import type { RenderRequest } from "../contract.js"
+import type { PaginationReport } from "../pagination-report.js"
+import { sanitizeSnapshot } from "./sanitize-snapshot.js"
+import { PageweftError } from "../errors.js"
+
+const scopeTemplateIds = (area: HTMLElement, prefix: string) => {
+  let serial = 0
+  area.querySelectorAll("[id]").forEach((node) => { if (!node.closest("svg")) node.removeAttribute("id") })
+  for (const svg of [...area.querySelectorAll("svg")].filter((node) => !node.parentElement?.closest("svg"))) {
+    const ids = new Map<string, string>()
+    const nodes = [svg, ...svg.querySelectorAll("*")]
+    for (const node of nodes.filter((node) => node.id)) {
+      const original = node.id
+      let id: string
+      do { id = `${prefix}-${serial++}` } while (document.getElementById(id))
+      ids.set(original, id)
+      node.id = id
+    }
+    const urls = (value: string) => value.replace(/url\(\s*(['"]?)#([^)'"\s]+)\1\s*\)/g,
+      (match, _quote: string, id: string) => ids.has(id) ? `url(#${ids.get(id)})` : match)
+    for (const node of nodes) {
+      for (const attribute of [...node.attributes]) {
+        const value = attribute.value
+        const target = attribute.localName === "href" && value.startsWith("#") ? ids.get(value.slice(1)) : undefined
+        node.setAttributeNS(attribute.namespaceURI, attribute.name, target ? `#${target}` : urls(value))
+      }
+      if (node.tagName.toLowerCase() === "style") node.textContent = urls(node.textContent ?? "")
+    }
+  }
+}
+
+/** Templates are ordinary HTML in the reserved page margins, shared by preview and print. */
+export const applyPageTemplate = async (request: RenderRequest, report: PaginationReport) => {
+  if (!request.pageTemplate) return
+  const { width, height, margins, firstPageMargins } = report.diagnostics.pageGeometry
+  const style = document.createElement("style")
+  style.dataset.pageweftTemplate = ""
+  const disableNative = ["top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
+    "bottom-left-corner", "bottom-left", "bottom-center", "bottom-right", "bottom-right-corner",
+    "left-top", "left-middle", "left-bottom", "right-top", "right-middle", "right-bottom"]
+    .map((name) => `@${name} { content: none !important; }`).join("\n")
+  style.textContent = `
+@page { margin: 0 !important; ${disableNative} }
+@page:first { margin: 0 !important; ${disableNative} }
+@page:left { margin: 0 !important; ${disableNative} }
+@page:right { margin: 0 !important; ${disableNative} }
+@page:blank { margin: 0 !important; ${disableNative} }
+.h2p-page { width:${width}mm !important; height:${height}mm !important;
+  padding:${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm !important; }
+${firstPageMargins ? `.h2p-page[data-page-number="1"] { padding:${firstPageMargins.top}mm ${firstPageMargins.right}mm ${firstPageMargins.bottom}mm ${firstPageMargins.left}mm !important; }` : ""}
+:where([data-pageweft-header], [data-pageweft-footer]) { position:absolute; box-sizing:border-box;
+  display:flex; align-items:center; font-size:10pt; line-height:1.3; }
+:where([data-pageweft-page])::after { content:counter(pageweft-page, var(--pageweft-page-number-style, decimal)); }
+:where([data-pageweft-pages])::after { content:counter(pageweft-pages, var(--pageweft-page-number-style, decimal)); }
+`
+  document.head.append(style)
+  for (const page of document.querySelectorAll<HTMLElement>(".h2p-output > .h2p-page")) {
+    const number = Number(page.dataset.pageNumber)
+    const margin = number === 1 ? firstPageMargins ?? margins : margins
+    for (const position of ["header", "footer"] as const) {
+      const html = number === 1
+        ? request.pageTemplate.firstPage?.[position] ?? request.pageTemplate[position]
+        : request.pageTemplate[position]
+      if (!html) continue
+      const area = document.createElement("div")
+      // The page's style containment isolates counters reset on the page itself.
+      area.style.counterReset = `pageweft-page ${number} pageweft-pages ${report.pageCount}`
+      area.setAttribute(`data-pageweft-${position}`, "")
+      area.innerHTML = html
+      sanitizeSnapshot(area)
+      // Repeated furniture is decorative; keep target IDs unique in the document body.
+      area.setAttribute("aria-hidden", "true")
+      scopeTemplateIds(area, `pageweft-${position}-${number}`)
+      area.style.left = `${margin.left}mm`
+      area.style.right = `${margin.right}mm`
+      area.style.height = `${position === "header" ? margin.top : margin.bottom}mm`
+      area.style[position === "header" ? "top" : "bottom"] = "0"
+      page.append(area)
+    }
+  }
+  const areas = [...document.querySelectorAll<HTMLElement>("[data-pageweft-header], [data-pageweft-footer]")]
+  const images = areas.flatMap((area) => [...area.querySelectorAll<HTMLImageElement>("img")])
+  images.forEach((image) => { image.loading = "eager" })
+  const loaded = await Promise.allSettled(images.map((image) => image.decode()))
+  await document.fonts.ready
+  if (loaded.some((result) => result.status === "rejected")) {
+    throw new PageweftError("RESOURCE_FAILED", "layout", "页眉或页脚图片加载失败")
+  }
+  for (const area of areas) {
+    if (area.scrollHeight > area.clientHeight + 1 || area.scrollWidth > area.clientWidth + 1) {
+      throw new PageweftError("CONTENT_OVERSIZE", "layout", "页眉或页脚超出预留边距；请增加对应边距或缩小模板内容")
+    }
+  }
+}
