@@ -11,7 +11,7 @@ type TextMap = Readonly<{
 }>
 type LineRules = Readonly<{ orphans?: string; widows?: string }>
 
-const textMap = (root: HTMLElement): TextMap => {
+export const textMap = (root: HTMLElement): TextMap => {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   const nodes: TextEntry[] = []
   let total = 0
@@ -65,7 +65,7 @@ const cloneSlice = (
   return isLeafInsideSlice ? clone : null
 }
 
-const fragment = (source: HTMLElement, map: TextMap, start: number, end: number) => {
+export const fragment = (source: HTMLElement, map: TextMap, start: number, end: number) => {
   const shell = source.cloneNode(false) as HTMLElement
   if (start > 0) shell.removeAttribute("id")
   shell.dataset.h2pFragment = start === 0 ? (end === map.total ? "only" : "first") : (end === map.total ? "last" : "middle")

@@ -1,0 +1,61 @@
+import { canSplitText, fragment, textMap } from "./text.js"
+import type { PageWriter } from "./page-writer.js"
+
+/** Split an oversized text row using the same grapheme-preserving slices as ordinary paragraphs. */
+export function* splitTableRow(
+  table: HTMLTableElement, makeShell: (first: boolean) => HTMLTableElement,
+  writer: PageWriter, path: ReadonlyArray<HTMLElement>
+): Generator<void, boolean, void> {
+  const initial = makeShell(true)
+  const row = initial.tBodies[0]?.rows[0]
+  if (!row || ![...row.cells].every((cell) => canSplitText(cell) ||
+    (!cell.textContent?.trim() && !cell.querySelector("*")))) return false
+  const cells = [...row.cells]
+  const maps = cells.map(textMap)
+  const offsets = cells.map(() => 0)
+  let first = true
+  while (maps.some((map, index) => offsets[index]! < map.boundaries.length - 1)) {
+    const shell = first ? initial : makeShell(false)
+    const rowClone = shell.tBodies[0]!.rows[0]!
+    if (!first) {
+      rowClone.removeAttribute("id")
+      shell.tBodies[0]!.removeAttribute("id")
+    }
+    const ends = [...offsets]
+    const replace = (index: number, end: number) => {
+      const map = maps[index]!
+      const piece = fragment(cells[index]!, map, map.boundaries[offsets[index]!]!, map.boundaries[end]!)
+      if (!first && map.total === 0) piece.removeAttribute("id")
+      rowClone.cells[index]!.replaceWith(piece)
+    }
+    offsets.forEach((offset, index) => replace(index, offset))
+    const trial = writer.startTrial(table, shell, path)
+    for (let index = 0; index < cells.length; index++) {
+      let low = offsets[index]! + 1
+      let high = maps[index]!.boundaries.length - 1
+      while (low <= high) {
+        const middle = Math.floor((low + high) / 2)
+        replace(index, middle)
+        if (trial.fits()) { ends[index] = middle; low = middle + 1 }
+        else high = middle - 1
+        yield
+      }
+      replace(index, ends[index]!)
+    }
+    if (ends.every((end, index) => end === offsets[index]) || !trial.fits()) {
+      trial.dispose()
+      if (first) return false
+      maps.forEach((map, index) => replace(index, map.boundaries.length - 1))
+      writer.forcePlace(table, shell, path, "table cell remainder")
+      return true
+    }
+    trial.commit()
+    writer.recordDecision({ code: "TABLE_CELL_SPLIT", sourceRef: writer.refOf(table),
+      page: Number(writer.page.dataset.pageNumber), decision: "continue-text-cells" })
+    ends.forEach((end, index) => { offsets[index] = end })
+    first = false
+    if (maps.some((map, index) => offsets[index]! < map.boundaries.length - 1)) writer.nextPage()
+    yield
+  }
+  return !first
+}
