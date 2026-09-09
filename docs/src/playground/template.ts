@@ -37,7 +37,7 @@ export const playgroundTemplate = `
         <div class="pg-panelbar"><div class="pg-tabs" role="tablist" aria-label="输出内容" data-tabs="output">
           <button type="button" role="tab" id="pg-preview-tab" aria-controls="pg-preview-panel" aria-selected="true">预览</button><button type="button" role="tab" id="pg-report-tab" aria-controls="pg-report-panel" aria-selected="false" tabindex="-1">诊断报告</button>
         </div><div class="pg-preview-actions"><details class="pg-settings"><summary aria-label="页面设置"><span data-paper-summary>A4 · 18 mm</span><span aria-hidden="true">⌄</span></summary><div class="pg-paper-settings" aria-label="页面设置">
-          <label>纸张<select data-format aria-label="纸张"><option>A4</option><option>Letter</option><option>Legal</option></select></label>
+          <label>纸张<select data-format aria-label="纸张"><option>A4</option><option>A5</option><option>Letter</option><option>Legal</option></select></label>
           <label>边距<span class="pg-number"><input data-margin aria-label="页边距（mm）" type="number" min="0" max="50" step="1" value="18"><span>mm</span></span></label>
           <label class="pg-check"><input data-landscape type="checkbox">横向</label><label class="pg-check"><input data-toc type="checkbox">目录</label>
         <button type="button" data-apply-settings>应用并预览</button></div></details><button data-focus-preview type="button" aria-pressed="false">展开预览</button></div></div>
