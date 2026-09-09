@@ -4,6 +4,9 @@ import book from "./samples/alice.html?raw"
 import reference from "./samples/http-status.html?raw"
 import annotated from "./samples/lanting.html?raw"
 import quote from "./samples/quote.html?raw"
+import research from "./samples/research.html?raw"
+import interview from "./samples/interview.html?raw"
+import reading from "./samples/reading.html?raw"
 
 export type PlaygroundExample = Readonly<{
   id: string
@@ -77,5 +80,76 @@ export const playgroundExamples: ReadonlyArray<PlaygroundExample> = [
 .quote-total { text-align: right; margin: 20px 0; }
 .quote-total strong { display: inline-block; color: #176b54; font-size: 28px; margin-left: 24px; }
 .quote-total small { display: block; color: #687b77; }`, marginMm: 20 }
+  },
+  {
+    id: "research", title: "阅读空间研究", summary: "项目报告 · 封面与品牌页眉",
+    description: "A5 研究报告：封面独立，正文带品牌页眉与罗马页码；接入代码保留项目书签配置，无需插入目录页。",
+    request: { source: research, format: "A5", marginMm: 18, resourceMode: "error",
+      outline: { selector: "[data-bookmark]", titleAttribute: "data-bookmark", levelAttribute: "data-level" },
+      pageTemplate: {
+        header: '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="brand"><stop stop-color="#27806c"/><stop offset="1" stop-color="#8cc6b1"/></linearGradient></defs><path d="M2 20 9 4l5 10 3-6 5 12Z" fill="url(#brand)"/></svg><span>山间书店 · 阅读空间研究</span>',
+        footer: '<span>研究讨论稿</span><span><span data-pageweft-page></span> / <span data-pageweft-pages></span></span>',
+        firstPage: { header: "", footer: "" }
+      }, css: `${css}
+.research { font-size: 13px; }
+.research-cover { text-align: center; padding: 30px 12px; border: 1px solid #92b5a8; }
+.research-cover h1 { font-size: 46px; line-height: 1.2; margin: 32px 0; }
+.cover-mark { font-size: 30px; letter-spacing: 12px; color: #397d6e; margin: 40px 0; }
+.research-chapter { break-before: page; }
+.research h2 { font-size: 26px; }
+.research h3 { font-size: 14px; margin: 20px 0 6px; break-after: avoid; }
+.research blockquote { margin: 18px 0; }
+[data-pageweft-header], [data-pageweft-footer] { font-size: 10px; color: #687b77; }
+[data-pageweft-header] { gap: 8px; }
+[data-pageweft-footer] { justify-content: space-between; --pageweft-page-number-style: upper-roman; }` }
+  },
+  {
+    id: "interview", title: "书店访谈记录", summary: "分析长表 · 单元格跨页续排",
+    description: "完整保留一次访谈的上下文：长单元格跨页续排、表头重复，正文不缩小。",
+    request: { source: interview, format: "A5", marginMm: 16, oversizeMode: "error", resourceMode: "error",
+      css: `${css}
+.interview h1 { font-size: 30px; }
+.interview table { table-layout: fixed; font-size: 13px; line-height: 1.9; }
+.interview td { vertical-align: top; }
+.interview td p { margin: 0 0 12px; }
+.interview td p:last-child { margin-bottom: 0; }` }
+  },
+  {
+    id: "reading", title: "夏季阅读记录", summary: "Canvas 图表 · 数据与阅读回顾",
+    description: "修改表格时长后重新预览，图表同步更新；接入代码展示如何绘制 Canvas，再交给 Pageweft 排版。",
+    prepareSource: (source) => {
+      const canvas = source.querySelector<HTMLCanvasElement>('#reading-chart')!
+      // A Canvas owned by the live document can resolve fonts while the input stays inert.
+      const bitmap = document.createElement('canvas')
+      bitmap.width = canvas.width; bitmap.height = canvas.height
+      const context = bitmap.getContext('2d')!
+      const rows = [...source.querySelectorAll<HTMLTableRowElement>('tbody tr')]
+      const values = rows.map(row => Number(row.querySelector('[data-hours]')!.textContent))
+      if (values.some(value => !Number.isFinite(value) || value < 0)) throw new Error('阅读时长必须是非负数')
+      canvas.setAttribute('aria-label', rows.map((row, index) => row.cells[0]!.textContent + '阅读' + values[index] + '小时').join('；') + '。详细数据见下表。')
+      const maximum = Math.max(20, ...values)
+      context.scale(2, 2)
+      context.fillStyle = '#f0f5f2'
+      context.fillRect(0, 0, 560, 260)
+      context.font = '14px sans-serif'
+      context.textBaseline = 'middle'
+      rows.forEach((row, index) => {
+        const y = 54 + index * 72
+        context.fillStyle = '#42645c'
+        context.fillText(row.cells[0]!.textContent!, 24, y)
+        context.fillStyle = '#27806c'
+        const width = values[index]! / maximum * 340
+        context.fillRect(90, y - 17, width, 34)
+        context.fillStyle = '#163d38'
+        context.fillText(String(values[index]), 104 + width, y)
+      })
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+    },
+    request: { source: reading, marginMm: 22, resourceMode: "error", oversizeMode: "scale", minScale: 0.8,
+      css: `${css}
+.reading-log figure { margin: 24px 0; break-inside: avoid; }
+.reading-log #reading-chart { display: block; width: 100% !important; height: auto !important; }
+.reading-log figcaption { font-size: 11px; color: #687b77; margin-top: 8px; }
+.reading-log h2 { break-after: avoid; }` }
   }
 ]
