@@ -33,3 +33,20 @@ it("rejects malformed runtime reports rather than returning successful empty out
       error instanceof PageweftError && error.code === "REPORT_INVALID" && error.phase === "protocol")
   }
 })
+
+it("validates desktop features and resource bases through the existing public request seam", () => {
+  const input = normalizeRenderRequest({ html: "<h1>A</h1>", format: "A5", outline: true,
+    pageTemplate: { header: "Title", firstPage: { header: "" } }, minScale: .65, resourceMode: "error", oversizeMode: "error" })
+  assert.equal(input.format, "A5")
+  assert.equal(input.minScale, .65)
+  for (const minScale of [0, -1, 1.1, NaN, Infinity]) {
+    assert.throws(() => normalizeRenderRequest({ html: "a", minScale }), InputError)
+  }
+  assert.throws(() => normalizeRenderRequest({ html: "a", pageTemplate: { header: 1 } }), InputError)
+  assert.throws(() => normalizeRenderRequest({ html: "a", outline: { levelAttribute: "" } }), InputError)
+  for (const baseUrl of ["assets/", "javascript:alert(1)", "data:text/html,hello"]) {
+    assert.throws(() => parseRenderOptions({ baseUrl }), InputError)
+  }
+  assert.equal(parseRenderOptions({ baseUrl: "lattics://assets/" }).baseUrl, "lattics://assets/")
+  assert.throws(() => parseHeadlessOptions({ baseUrl: "https://example.com/", baseDirectory: "/tmp" }), InputError)
+})

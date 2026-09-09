@@ -1,7 +1,9 @@
 export type RenderPhase = "input" | "prepare" | "policy" | "launch" | "layout" | "export" | "render" | "protocol"
-export type RenderErrorCode = "INPUT_INVALID" | "PREPARATION_FAILED" | "POLICY_FAILED" |
-  "BROWSER_UNSUPPORTED" | "RENDER_ABORTED" | "RENDER_SUPERSEDED" | "RENDER_TIMEOUT" |
-  "RENDER_FAILED" | "REPORT_INVALID" | "TOC_INVALID_INPUT" | "TOC_MISSING_TARGET" | "TOC_NOT_CONVERGED"
+const renderErrorCodes = ["INPUT_INVALID", "PREPARATION_FAILED", "POLICY_FAILED",
+  "BROWSER_UNSUPPORTED", "RENDER_ABORTED", "RENDER_SUPERSEDED", "RENDER_TIMEOUT",
+  "RENDER_FAILED", "REPORT_INVALID", "TOC_INVALID_INPUT", "TOC_MISSING_TARGET", "TOC_NOT_CONVERGED",
+  "CONTENT_OVERSIZE", "RESOURCE_FAILED"] as const
+export type RenderErrorCode = typeof renderErrorCodes[number]
 
 export class PageweftError extends Error {
   constructor(
@@ -34,5 +36,9 @@ export const restoreRenderError = (error: unknown, phase: RenderPhase): Pageweft
   if (error instanceof PageweftError) return error
   const message = error && typeof error === "object" && "message" in error && typeof error.message === "string"
     ? error.message : String(error)
+  if (error && typeof error === "object" && "code" in error &&
+    renderErrorCodes.some((code) => code === error.code)) {
+    return new PageweftError(error.code as RenderErrorCode, phase, message, { cause: error })
+  }
   return new PageweftError("RENDER_FAILED", phase, message, { cause: error })
 }

@@ -22,11 +22,11 @@ const help = `Pageweft
   --css <文件>                附加 CSS 文件
   --report <文件>             写入 JSON 分页报告
   --base-dir <目录>           stdin 和相对资源的根目录
-  --format <纸张>             A4、Letter 或 Legal
+  --format <纸张>             A4、A5、Letter 或 Legal
   --margin <mm>               页边距，默认 14
   --landscape                 横向页面
   --no-background             不打印背景
-  --oversize <策略>           scale 或 overflow
+  --oversize <策略>           scale、overflow 或 error
   --toc                       生成目录、目标页码和 PDF 书签
   --allow-remote              允许 HTTP(S) 子资源
   --scripts                   在隔离页面执行输入脚本并生成稳定快照
