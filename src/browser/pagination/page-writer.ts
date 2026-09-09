@@ -6,6 +6,7 @@ import { fitsPage, scaleInto, wrapTransformed } from "./geometry.js"
 import { decorateListContainer } from "./list.js"
 import type { PaginationMetrics } from "./metrics.js"
 import type { LayoutElement } from "./layout-element.js"
+import { PageweftError } from "../../errors.js"
 
 import type { PaginationDecision } from "../../pagination-report.js"
 export type { PaginationDecision } from "../../pagination-report.js"
@@ -310,8 +311,14 @@ export class PageWriter {
   ) {
     clone.dataset.h2pSourceRef = this.refOf(source)
     const target = this.target(path, source).parent
+    if (this.request.oversizeMode === "error") {
+      throw new PageweftError("CONTENT_OVERSIZE", "layout", `${label} (${this.refOf(source)}) 超出单页；请拆分内容或明确允许缩放`)
+    }
     if (this.request.oversizeMode === "scale") {
       const ratio = scaleInto(clone, target, this.content, this.metrics)
+      if (ratio < (this.request.minScale ?? 0)) {
+        throw new PageweftError("CONTENT_OVERSIZE", "layout", `${label} (${this.refOf(source)}) 需要缩放至 ${(ratio * 100).toFixed(1)}%，低于 minScale ${this.request.minScale}`)
+      }
       const footnoteStage = this.startFootnoteStage(clone)
       this.items += 1
       this.metrics.materializedFragments += 1

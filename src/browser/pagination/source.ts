@@ -5,6 +5,7 @@ import { installStyles } from "./styles.js"
 import { prepareFootnotes, translateFootnoteCss } from "./footnotes.js"
 import type { PaginationMetrics } from "./metrics.js"
 import type { PaginationDecision } from "../../pagination-report.js"
+import { PageweftError } from "../../errors.js"
 
 type ElementStyle = Readonly<{
   display: string
@@ -65,13 +66,18 @@ const indexSnapshot = (source: HTMLElement): Snapshot => {
   }
 }
 
-const sourceFrom = (html: string) => {
+const sourceFrom = (html: string, request: RenderRequest, warnings: string[]) => {
   const parsed = new DOMParser().parseFromString(html, "text/html")
   const embeddedCss = [...parsed.querySelectorAll("style")].map((style) => {
     const css = style.textContent ?? ""
     return style.media ? `@media ${style.media} { ${css} }` : css
   }).join("\n")
   sanitizeSnapshot(parsed)
+  if (parsed.querySelector('link[rel~="stylesheet"]')) {
+    const message = "外部样式表未包含在输入快照中；请将样式表内容传入 css，并使用 baseUrl 解析资源"
+    if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
+    warnings.push(message)
+  }
   for (const [target, original] of [[document.documentElement, parsed.documentElement], [document.body, parsed.body]]) {
     for (const attribute of [...target!.attributes]) target!.removeAttribute(attribute.name)
     for (const attribute of original!.attributes) target!.setAttribute(attribute.name, attribute.value)
@@ -112,11 +118,16 @@ export const prepareLayoutSource = async (
   decisions: PaginationDecision[],
   customize?: (source: HTMLElement, css: string) => void
 ) => {
-  const prepared = sourceFrom(input.html)
+  const prepared = sourceFrom(input.html, request, warnings)
   const sourceCss = `${prepared.embeddedCss}\n${input.css}`
   const translatedCss = translateFootnoteCss(sourceCss)
   const source = prepared.source
   const pageGeometry = installStyles(request, translatedCss.css, translatedCss.areaCss)
+  if ([...document.styleSheets].some((sheet) => [...sheet.cssRules].some((rule) => rule.type === CSSRule.IMPORT_RULE))) {
+    const message = "@import 样式表未包含在输入快照中；请先内联导入的样式"
+    if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
+    warnings.push(message)
+  }
   const output = document.createElement("div")
   output.className = "h2p-output"
   document.body.append(output, source)
@@ -131,6 +142,7 @@ export const prepareLayoutSource = async (
   imageResults.forEach((result, index) => {
     const image = images[index]!
     if (result.status === "fulfilled" && image.naturalWidth > 0) return
+    if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", `图片资源加载失败：${image.getAttribute("src") || "未提供 src"}`)
     warnings.push(`图片资源加载失败：${image.getAttribute("src") || "未提供 src"}`)
     decisions.push(Object.freeze({
       code: "RESOURCE_IMAGE_FAILED",
@@ -139,6 +151,12 @@ export const prepareLayoutSource = async (
       decision: "use-browser-broken-image-fallback"
     }))
   })
+  for (const font of document.fonts) {
+    if (font.status !== "error") continue
+    const message = `字体资源加载失败：${font.family}`
+    if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
+    warnings.push(message)
+  }
   metrics.geometryReads += 1
   const sourceHeight = source.getBoundingClientRect().height
   return { source, output, snapshot, pageGeometry, footnotes, sourceHeight }

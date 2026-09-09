@@ -216,7 +216,8 @@ export const renderPdf = async (
       } catch (error) {
         // CDP derives Error names from constructor names, which minification changes.
         if (error instanceof Error) return {
-          ok: false as const, error: { name: error.name, message: error.message, stack: error.stack }
+          ok: false as const, error: { name: error.name, message: error.message, stack: error.stack,
+            ...("code" in error ? { code: error.code } : {}) }
         }
         throw error
       }
