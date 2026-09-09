@@ -1,6 +1,7 @@
 // TypeScript source; bundled for the browser runtime.
 import type { PageWriter } from "./page-writer.js"
 import { buildTableGrid, replaceGridRows } from "./table-grid.js"
+import { splitTableRow } from "./table-cell.js"
 
 const inferredColumns = (table: HTMLTableElement) => {
   if (table.querySelector(":scope > colgroup")) return null
@@ -86,8 +87,16 @@ export function* tablePaginationSteps(
     if (acceptedEnd === rowIndex) {
       trial.dispose()
       replaceGridRows(shell, grid, rowIndex, rowIndex + 1)
+      const crossingSpan = grid.cells.some((cell) => cell.rowStart <= rowIndex && cell.rowEnd > rowIndex &&
+        (cell.rowStart !== rowIndex || cell.rowEnd !== rowIndex + 1))
+      // ponytail: text rows split internally; crossing rowspans and embedded objects use the explicit oversize policy.
+      const split = !crossingSpan && (yield* splitTableRow(table, (firstCellPart) => {
+        const part = shellFor(table, first && firstCellPart, columns)
+        replaceGridRows(part, grid, rowIndex, rowIndex + 1)
+        return part
+      }, writer, path))
       rowIndex += 1
-      writer.forcePlace(table, shell, path, "table row group")
+      if (!split) writer.forcePlace(table, shell, path, "table row group")
     } else {
       replaceGridRows(shell, grid, rowIndex, acceptedEnd)
       trial.refresh()
