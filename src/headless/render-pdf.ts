@@ -245,8 +245,9 @@ export const renderPdf = async (
       preferCSSPageSize: true,
       margin: { top: 0, right: 0, bottom: 0, left: 0 }, timeout: task.remainingMs
     }))
-    if (report.toc?.entries.length) {
-      bytes = await task.wait(() => addTocOutline(bytes, page, report.toc!, report.pageCount, report.diagnostics.pageGeometry))
+    const outline = report.outline ?? (request.outline === false ? undefined : report.toc?.entries)
+    if (outline?.length) {
+      bytes = await task.wait(() => addTocOutline(bytes, page, { entries: outline, passes: report.toc?.passes ?? 1 }, report.pageCount, report.diagnostics.pageGeometry))
     }
     await context.close()
     task.check()

@@ -30,7 +30,15 @@ export const paginate = async (
   request: RenderRequest,
   dependencies: PaginationDependencies = {}
 ): Promise<PaginationReport> => {
-  if (!request.toc) return paginateOnce(request, dependencies)
+  if (!request.toc) {
+    if (!request.outline) return paginateOnce(request, dependencies)
+    let entries: ReadonlyArray<TocEntry> = []
+    const report = await paginateOnce(request, { ...dependencies, prepareSource: (source, css) => {
+      dependencies.prepareSource?.(source, css)
+      entries = prepareToc(source, request.outline === true ? {} : request.outline || {}, false)
+    } })
+    return { ...report, outline: resolveEntries(entries, locateTargets(entries)) }
+  }
   const options = request.toc === true ? {} : request.toc
   const maxPasses = options.maxPasses ?? 8
   if (!Number.isInteger(maxPasses) || maxPasses < 1 || maxPasses > 20) {
@@ -47,6 +55,7 @@ export const paginate = async (
   let html = input.html
   let css = `${tocStyles}\n${input.css}`
   let entries: ReadonlyArray<TocEntry> | undefined
+  let outline: ReadonlyArray<TocEntry> | undefined
   let targets = new Map<string, number>()
   let previousSignature: string | undefined
   const seen = new Set<string>()
@@ -67,6 +76,7 @@ export const paginate = async (
         dependencies.prepareSource?.(source, resolvedCss)
         if (!entries) {
           entries = prepareToc(source, options)
+          if (request.outline) outline = prepareToc(source, request.outline === true ? {} : request.outline, false)
           // Keep embedded head styles when later passes rebuild the prepared body.
           css = resolvedCss
           const snapshot = source.cloneNode(true) as HTMLElement
@@ -90,6 +100,7 @@ export const paginate = async (
       const result: PaginationReport = {
         ...report,
         toc: { entries: resolveEntries(entries!, targets), passes: pass },
+        ...(outline ? { outline: resolveEntries(outline, locateTargets(outline)) } : {}),
         warnings: [...report.warnings, ...observerWarnings],
         diagnostics: { ...report.diagnostics, performance: {
           ...report.diagnostics.performance,

@@ -13,7 +13,7 @@ export { PageweftError, RenderAbortedError, RenderTimeoutError } from "./errors.
 export type { RenderErrorCode, RenderPhase } from "./errors.js"
 export type { PaginationDiagnostics, PaginationPerformance, PaginationDecision, PageGeometry } from "./pagination-report.js"
 export { TocError } from "./toc.js"
-export type { TocEntry, TocOptions, TocReport } from "./toc.js"
+export type { TocEntry, TocOptions, TocReport, OutlineOptions } from "./toc.js"
 export { HeadlessRenderTimeoutError, renderPdf } from "./headless/render-pdf.js"
 export type {
   HeadlessPdfOptions,
