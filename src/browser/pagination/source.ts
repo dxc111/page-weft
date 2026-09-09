@@ -78,6 +78,13 @@ const sourceFrom = (html: string, request: RenderRequest, warnings: string[]) =>
     if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
     warnings.push(message)
   }
+  const sourceBase = parsed.querySelector("base[href]")?.getAttribute("href")
+  if (sourceBase) {
+    const base = document.createElement("base")
+    base.href = new URL(sourceBase, document.baseURI).href
+    document.querySelectorAll("base").forEach((node) => node.remove())
+    document.head.prepend(base)
+  }
   for (const [target, original] of [[document.documentElement, parsed.documentElement], [document.body, parsed.body]]) {
     for (const attribute of [...target!.attributes]) target!.removeAttribute(attribute.name)
     for (const attribute of original!.attributes) target!.setAttribute(attribute.name, attribute.value)

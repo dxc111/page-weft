@@ -102,6 +102,7 @@ export class PaginatedView {
       ...(failurePolicyTimeoutMs === undefined ? {} : { failurePolicyTimeoutMs })
     }, options)
     const input = normalizeRenderRequest({ ...layout, html: htmlFrom(source), printBackground: true })
+    const baseUrl = execution.baseUrl ?? (typeof source === "string" ? document.baseURI : source.ownerDocument?.baseURI) ?? document.baseURI
     this.#task?.cancel(new PaginatedViewSupersededError())
     const timeoutMs = execution.timeoutMs ?? 30_000
     const task = new RenderTask(timeoutMs, new RenderTimeoutError(timeoutMs), execution.signal, startedAt)
@@ -113,7 +114,7 @@ export class PaginatedView {
       if (revision !== this.#revision) throw new PaginatedViewSupersededError()
     }
     try {
-      const prepared = await task.wait(() => prepareSourceHtml(input.html, execution.scripts, task.signal))
+      const prepared = await task.wait(() => prepareSourceHtml(input.html, execution.scripts, task.signal, baseUrl))
       current()
       const snapshot = await task.wait(() => handlePreparationFailures(
         prepared, execution.failurePolicy, execution.failurePolicyTimeoutMs, task.signal
@@ -124,7 +125,9 @@ export class PaginatedView {
       frame.style.cssText = `display:block;width:${this.#container.clientWidth}px;min-height:480px;border:0;position:absolute;left:-100000px;visibility:hidden`
       frame.setAttribute("aria-hidden", "true")
       frame.tabIndex = -1
-      frame.srcdoc = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>"
+      const base = document.createElement("base")
+      base.href = baseUrl
+      frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8">${base.outerHTML}</head><body></body></html>`
       const ready = waitForLoad(frame, task.signal, "浏览器视图 iframe 加载失败")
       this.#container.append(frame)
       await ready
