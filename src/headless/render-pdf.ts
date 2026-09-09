@@ -133,7 +133,7 @@ const prepareSource = async (
       html,
       token,
       options.scripts,
-      options.baseDirectory ? `${localResourceOrigin}/` : undefined
+      options.baseDirectory ? `${localResourceOrigin}/` : options.baseUrl
     ), {
       waitUntil: "domcontentloaded",
       timeout: options.scripts.timeoutMs ?? timeoutMs
@@ -196,12 +196,12 @@ export const renderPdf = async (
       timeout: task.remainingMs, signal: task.signal
     })
     await page.emulateMediaType("print")
-    if (options.baseDirectory) {
+    if (options.baseDirectory || options.baseUrl) {
       await page.evaluate((href) => {
         const base = document.createElement("base")
         base.href = href
         document.head.append(base)
-      }, `${localResourceOrigin}/`)
+      }, options.baseDirectory ? `${localResourceOrigin}/` : options.baseUrl!)
     }
     await page.addScriptTag({ path: renderRuntimePath, type: "module" })
     await page.waitForFunction(() => typeof (globalThis as typeof globalThis & {

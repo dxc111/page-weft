@@ -122,7 +122,8 @@ export const preparationDocument = (
 export const prepareSourceHtml = async (
   html: string,
   options: ScriptExecutionOptions | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  baseUrl?: string
 ): Promise<StableSnapshot> => {
   signal?.throwIfAborted()
   if (!options?.enabled) return { html, failures: [] }
@@ -152,7 +153,7 @@ export const prepareSourceHtml = async (
     }
     window.addEventListener("message", receive)
   })
-  frame.srcdoc = preparationDocument(html, token, options)
+  frame.srcdoc = preparationDocument(html, token, options, baseUrl)
   document.body.append(frame)
   try {
     return await (signal ? abortable(signal, () => result) : result)
