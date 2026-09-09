@@ -60,7 +60,7 @@ const result = await view.render({
 console.log(result.pageCount, result.report)
 ```
 
-`source` 支持 HTML 字符串、`Element` 和 `DocumentFragment`。分页 CSS 在内部 iframe 中隔离。结果包含 `pages`、`frame`、`pageCount` 和 `report`；不再需要预览时调用 `view.destroy()` 释放视图。
+`source` 支持 HTML 字符串、`Element` 和 `DocumentFragment`。分页 CSS 在内部 iframe 中隔离。结果包含 `pages`、`frame`、`pageCount`、`report` 和可序列化的 `printDocument`；不再需要预览时调用 `view.destroy()` 释放视图。Canvas 会捕获为 PNG，普通表单保留当前值，完整 HTML 的 class/style/lang/dir 会保留。
 
 只需提供内容；默认使用空 CSS、A4 纵向、14 mm 页边距和 `oversizeMode: "scale"`。Node 默认打印背景。显式传入非法纸张、页边距或未知字段会得到 `InputError`，其中 `issues` 给出输入字段位置。
 
@@ -68,7 +68,7 @@ console.log(result.pageCount, result.report)
 
 连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束，调用方应处理这一取消结果。新结果完成前保留上一份成功预览；失败或取消不会清空它。返回的 DOM 在下一次成功替换或 `destroy()` 前有效。`pageweft/browser` 是包根入口的显式别名。
 
-两端在第二个参数接受 `signal`、`timeoutMs`、`scripts`、`failurePolicy` 和 `failurePolicyTimeoutMs`。总超时默认 30 秒，从调用入口计时，覆盖输入准备、分页、目录重排，以及 Node 的浏览器启动与 PDF 导出：
+两端在第二个参数接受 `baseUrl`、`signal`、`timeoutMs`、`scripts`、`failurePolicy` 和 `failurePolicyTimeoutMs`。总超时默认 30 秒，从调用入口计时，覆盖输入准备、分页、目录重排，以及 Node 的浏览器启动与 PDF 导出：
 
 ```ts
 const controller = new AbortController()
@@ -105,6 +105,33 @@ toc: {
 
 目录本身可以跨页。引擎回填页码后重新分页，直到目标页号与总页数稳定，所有轮次共享时间和操作预算。重复 ID、无效选择器/容器会报 `TOC_INVALID_INPUT`，失效目标报 `TOC_MISSING_TARGET`，振荡或超出轮数报 `TOC_NOT_CONVERGED`。不支持通用 CSS `target-counter()`、`target-text()`、`leader()` 或跨文档目标。
 
+需要独立 PDF 书签时使用 `outline: true`，收集 `h1–h6` 而不添加目录页；结果为 `report.outline`。`outline: false` 保留目录但关闭书签。`toc` 和 `outline` 都接受 `titleAttribute`、`levelAttribute`，用于项目元数据标题与任意正整数层级。
+
+### Desktop 预览与打印
+
+```ts
+const result = await view.render({
+  source: html,
+  format: "A5",
+  marginMm: 20,
+  outline: true,
+  pageTemplate: {
+    header: "<span>项目标题</span>",
+    footer: '<span data-pageweft-page></span> / <span data-pageweft-pages></span>'
+  },
+  resourceMode: "error",
+  minScale: 0.65
+})
+const snapshot = result.printDocument
+// 宿主直接打印 snapshot.html，之后调用 pageweft/node 的 completePdf(bytes, snapshot)。
+```
+
+`pageTemplate` 在预览与 PDF 中使用同一份 DOM，可包含 Logo。模板位于页面上下边距内；超出边距报错，不依赖浏览器的原生 margin-box 支持。使用 CSS 自定义布局；`--pageweft-page-number-style` 支持罗马数字、中文等计数样式，`firstPage` 可覆盖封面模板。
+
+`printDocument` 在预览销毁后仍然有效，宿主无需重新分页。`completePdf()` 验证实际 PDF 页数、纸张尺寸并添加书签，不启动 Chrome。外部资源仍须由宿主保持可访问且版本稳定。完整 Electron 示例、资源基址与失败契约见 [Desktop 接入](docs/desktop-integration.md)。
+
+需要严格输出时设置 `resourceMode: "error"`，坏图、加载失败的字体和未内联的外部样式表会阻止渲染。默认 `warn` 保持兼容。`oversizeMode: "error"` 禁止强制缩放或溢出；`minScale` 可限制默认 scale 模式的最低比例，低于下限报 `CONTENT_OVERSIZE`。未设置时保留原有缩放行为。
+
 ### 脚本与失败处理
 
 浏览器脚本默认不执行。确需执行输入脚本时，应显式启用，并由宿主代码决定失败后的行为：
@@ -136,7 +163,7 @@ const result = await view.render({
 
 ## Node PDF 接口
 
-Node 入口只负责 headless 渲染并返回字节与报告，不替调用方写文件或启动 HTTP 服务：
+Node 的 `renderPdf()` 负责 headless 渲染并返回字节与报告，`completePdf()` 负责宿主已打印的 PDF；均不替调用方写文件或启动 HTTP 服务：
 
 ```ts
 import { writeFile } from "node:fs/promises"
@@ -172,8 +199,8 @@ cat article.html | npx --no-install pageweft - --base-dir . --output article.pdf
 常用选项：
 
 - `--css print.css`：附加样式；
-- `--format A4|Letter|Legal`、`--margin 14`、`--landscape`；
-- `--oversize scale|overflow`、`--no-background`；
+- `--format A4|A5|Letter|Legal`、`--margin 14`、`--landscape`；
+- `--oversize scale|overflow|error`、`--no-background`；
 - `--toc`：生成正文目录、目录内链和 PDF 书签；
 - `--allow-remote`：显式允许远程子资源；
 - `--scripts --script-ready load|signal --script-timeout 5000`：执行输入脚本；
@@ -219,7 +246,7 @@ pnpm run test:docs
 
 ## 能力边界
 
-当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页、超高元素策略、多级目录、目录导航、PDF 书签和分页诊断。
+当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组及超高文本单元格、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页及相邻块 avoid、超高元素策略、多级目录、独立 PDF 书签、固定页眉页脚、打印快照和分页诊断。
 
 flex/grid 内部分片、命名页面、随章节变化的页眉页脚（running content）、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整。复杂文档应使用实际 HTML、字体和资源验证分页结果；完整需求状态见[分页需求](docs/pagination-requirements.md)。
 
@@ -229,5 +256,6 @@ flex/grid 内部分片、命名页面、随章节变化的页眉页脚（running
 
 - [分层架构](docs/architecture.md)：模块职责、公开入口和生命周期。
 - [DX 升级与迁移](docs/dx-upgrade.md)：本次变更分组、兼容规则与验证边界。
+- [Desktop 接入](docs/desktop-integration.md)：同一预览结果打印、页眉页脚、书签、资源与内容边界。
 - [浏览器预览与 PDF 导出分离](docs/adr/0001-separate-browser-preview-from-headless-export.md)：设计决策与约束。
 - [开源方案对比](docs/html-to-pdf-open-source-research.md)：不同渲染与分页方案的适用场景。

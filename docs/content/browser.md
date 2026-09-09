@@ -42,11 +42,15 @@ console.log(result.report.diagnostics.pageOverflow.count)
 | --- | --- | --- |
 | `source` | HTML 字符串、Element 或 DocumentFragment；字符串不能为空，不设长度上限 | 必填 |
 | `css` | CSS 字符串，不设长度上限 | `""` |
-| `format` | `"A4"`、`"Letter"`、`"Legal"` | `"A4"` |
+| `format` | `"A4"`、`"A5"`、`"Letter"`、`"Legal"` | `"A4"` |
 | `landscape` | boolean | `false` |
 | `marginMm` | 0–50，单位 mm | `14` |
-| `oversizeMode` | `"scale"` 或 `"overflow"` | `"scale"` |
+| `oversizeMode` | `"scale"`、`"overflow"` 或 `"error"` | `"scale"` |
+| `minScale` | 最小允许缩放比例，0 < 值 ≤ 1 | 无下限，兼容原行为 |
+| `resourceMode` | `"warn"` 或 `"error"`，处理坏图、字体加载失败及外部样式表 | `"warn"` |
 | `toc` | boolean 或 TocOptions | 关闭 |
+| `outline` | boolean 或 OutlineOptions；独立书签默认收集 h1–h6 | 随 toc；无 toc 时关闭 |
+| `pageTemplate` | `{ header?, footer?, firstPage? }`，HTML 页边距模板 | 无 |
 
 内容中的 `@page` 可以覆盖默认页面几何；例如其他纸型可使用 `css: "@page { size: A5; }"`。CSS 被解释为 print media；资源路径仍由宿主页面的 URL 环境决定。
 
@@ -55,6 +59,7 @@ console.log(result.report.diagnostics.pageOverflow.count)
 | 参数 | 作用 | 默认值 |
 | --- | --- | --- |
 | `signal` | AbortSignal；取消原因保存在错误 `cause` 中 | 无 |
+| `baseUrl` | 绝对资源基址 | 输入元素所属文档或宿主页的基址 |
 | `timeoutMs` | 整个任务截止时间；0 表示不限时，正整数最大 2,147,483,647 ms | `30000` |
 | `scripts.enabled` | 执行一次输入脚本 | `false` |
 | `scripts.ready` | `"load"` 或 `"signal"` | `"load"` |
@@ -65,6 +70,8 @@ console.log(result.report.diagnostics.pageOverflow.count)
 ### 返回值
 
 `pageCount` 是页数，`pages` 是页面元素数组，`frame` 是承载分页结果的 iframe。`report` 包含警告、溢出页、列表、脚注、性能及可选目录。`durationMs` 只表示内核诊断耗时；统计用户等待的完整耗时应在调用前后使用 `performance.now()`。
+
+`printDocument` 是已完成排版的 HTML、纸张尺寸、页数和书签目标，可跨 IPC 传递，并在视图销毁后继续使用。宿主直接打印其 `html`，无需再次分页；`pageweft/node` 的 `completePdf()` 校验实际 PDF 并添加书签。外部资源字节未打包。详见[Desktop 接入](#/desktop)。
 
 ## 隔离与生命周期
 
