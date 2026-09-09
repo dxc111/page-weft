@@ -67,7 +67,7 @@ const createList = (items: ReadonlyArray<TocEntry>): HTMLOListElement => {
   return list
 }
 
-export const prepareToc = (source: HTMLElement, options: TocOptions): ReadonlyArray<TocEntry> => {
+export const prepareToc = (source: HTMLElement, options: TocOptions, visible = true): ReadonlyArray<TocEntry> => {
   // The measurement root is normally hidden. Keep it offscreen while evaluating author visibility.
   source.style.setProperty("visibility", "visible", "important")
   try {
@@ -77,6 +77,25 @@ export const prepareToc = (source: HTMLElement, options: TocOptions): ReadonlyAr
       if (ids.has(node.id)) throw new TocError("TOC_INVALID_INPUT", `重复的目标 ID：${node.id}`)
       ids.set(node.id, node)
     }
+    const collect = () => {
+      let serial = 1
+      return treeFrom([...source.querySelectorAll<HTMLElement>(options.selector ?? (visible ? "h1,h2,h3" : "h1,h2,h3,h4,h5,h6"))]
+        .filter((node) => !node.closest(directorySelector) && isVisible(node, source))
+        .map((node) => {
+          if (!node.id) {
+            while (ids.has(`pageweft-heading-${serial}`)) serial++
+            node.id = `pageweft-heading-${serial++}`
+            ids.set(node.id, node)
+          }
+          const headingLevel = /^H[1-6]$/.test(node.tagName) ? Number(node.tagName[1]) : 1
+          const level = options.levelAttribute ? Number(node.getAttribute(options.levelAttribute)) : headingLevel
+          if (!Number.isSafeInteger(level) || level < 1) throw new TocError("TOC_INVALID_INPUT", `无效的标题层级：${node.id}`)
+          const title = options.titleAttribute ? node.getAttribute(options.titleAttribute) : node.textContent
+          if (title === null) throw new TocError("TOC_INVALID_INPUT", `标题缺少属性 ${options.titleAttribute}：${node.id}`)
+          return entry(node.id, title ?? "", level)
+        }))
+    }
+    if (!visible) return collect()
     const containers = source.querySelectorAll<HTMLElement>(options.container ?? directorySelector)
     if (containers.length > 1 || (options.container && !containers.length)) {
       throw new TocError("TOC_INVALID_INPUT", "目录容器必须恰好匹配一个元素")
@@ -111,19 +130,7 @@ export const prepareToc = (source: HTMLElement, options: TocOptions): ReadonlyAr
       })
       return treeFrom(items)
     }
-    let serial = 1
-    const items = [...source.querySelectorAll<HTMLElement>(options.selector ?? "h1,h2,h3")]
-      .filter((node) => !container.contains(node) && !node.closest(directorySelector) && isVisible(node, source))
-      .map((node) => {
-        if (!node.id) {
-          while (ids.has(`pageweft-heading-${serial}`)) serial++
-          node.id = `pageweft-heading-${serial++}`
-          ids.set(node.id, node)
-        }
-        const level = /^H[1-6]$/.test(node.tagName) ? Number(node.tagName[1]) : 1
-        return entry(node.id, node.textContent ?? "", level)
-      })
-    const entries = treeFrom(items)
+    const entries = collect()
     if (!entries.length && generatedContainer) {
       container.remove()
       return entries
