@@ -31,11 +31,14 @@ await writeFile("report.json", JSON.stringify(report, null, 2))
 | --- | --- |
 | `executablePath` | 显式指定 Chrome/Chromium 可执行文件；省略时查找环境变量和常见安装路径 |
 | `baseDirectory` | 允许相对资源读取的本地目录；未指定时不提供本地文件映射 |
+| `baseUrl` | 绝对资源基址；不可与 baseDirectory 同时指定，不改变远程资源禁用策略 |
 | `allowRemoteResources` | 默认 `false`；设为 `true` 才放行远程 HTTP(S) 资源 |
 | `signal`、`timeoutMs` | 取消与整个任务时限，包含浏览器启动和 PDF 导出 |
 | `scripts`、`failurePolicy`、`failurePolicyTimeoutMs` | 与浏览器使用相同的准备和策略语义 |
 
 ## 图片、字体与相对路径
+
+Electron 等宿主已有 `PaginatedView` 结果时，直接打印 `result.printDocument.html`，然后调用 `completePdf(bytes, result.printDocument)` 校验页数、尺寸并写入独立书签。该函数不启动浏览器，也不重新分页。见 [Desktop 接入](#/desktop)。
 
 ```text
 document/
@@ -72,7 +75,7 @@ npx --no-install pageweft article.html --css print.css --format Letter --margin 
 | --- | --- |
 | `--landscape` | 横向页面 |
 | `--no-background` | PDF 不打印背景 |
-| `--oversize scale` / `--oversize overflow` | 超高原子元素策略 |
+| `--oversize scale` / `--oversize overflow` / `--oversize error` | 超高原子元素策略 |
 | `--allow-remote` | 放行远程 HTTP(S) 子资源 |
 | `--executable-path /path/to/chrome` | 指定 Chromium |
 | `--force` | 允许覆盖已有输出 |

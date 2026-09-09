@@ -1,0 +1,123 @@
+# Desktop 接入与 DX 契约
+
+目标：同一份内容在宿主中完成分页预览，再直接打印该排版结果。Lattics 负责项目顺序、CSL、文末注释和编辑器内容转换；Pageweft 负责分页、页边距模板、目标位置和诊断。
+
+## 浏览器入口
+
+```ts
+import { PaginatedView, PageweftError } from "pageweft"
+
+const view = new PaginatedView(document.querySelector("#preview")!)
+const result = await view.render({
+  source: html,
+  css: `
+    @page { size: A5; margin: 20mm 16mm; }
+    h1,h2,h3 { break-after: avoid; }
+    [data-pageweft-header] { gap: 3mm; }
+    [data-pageweft-header] img { width: 8mm; height: 8mm; }
+    [data-pageweft-footer] { justify-content: center; gap: 2mm; }
+  `,
+  pageTemplate: {
+    header: '<img src="logo.png" alt=""><span>项目标题</span>',
+    footer: '<span data-pageweft-page></span> / <span data-pageweft-pages></span>'
+  },
+  outline: true,
+  resourceMode: "error",
+  minScale: 0.65
+}, {
+  baseUrl: new URL("./assets/", document.baseURI).href,
+  timeoutMs: 30_000
+})
+
+// 传给宿主的 IPC：这是普通可序列化数据，不含 iframe、回调或 Node 对象。
+const printDocument = result.printDocument
+view.destroy() // printDocument 仍然有效
+```
+
+渲染失败时捕获 `PageweftError.code`；上一份成功预览继续保留。不要在失败后自动保存上一份结果来代替用户刚请求的版本。
+
+## 宿主打印
+
+`printDocument.html` 已完成分页，移除了预览背景、间距、导航及脚本。直接交给宿主打印窗口，**不要再次调用 `renderPdf()` 或 `view.render()`**。`renderPdf()` 仍用于独立 Node/CLI 作业。
+
+Electron 主进程示例（Electron 由宿主提供，不是 Pageweft 的依赖）：
+
+```ts
+import { BrowserWindow } from "electron"
+import { completePdf, type PrintDocument } from "pageweft/node"
+
+async function printPreview(snapshot: PrintDocument): Promise<Uint8Array> {
+  const win = new BrowserWindow({
+    show: false,
+    webPreferences: { contextIsolation: true, sandbox: true }
+  })
+  try {
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(snapshot.html)}`)
+    await win.webContents.executeJavaScript(`(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map(image => image.decode()));
+      if ([...document.fonts].some(font => font.status === "error")) {
+        throw new Error("打印字体加载失败");
+      }
+    })()`)
+    const bytes = await win.webContents.printToPDF({
+      preferCSSPageSize: true,
+      printBackground: true
+    })
+    return await completePdf(bytes, snapshot)
+  } finally {
+    win.destroy()
+  }
+}
+```
+
+如果应用使用自定义资源协议或 session partition，请使用注册了相同协议、相同 partition 的打印窗口。浏览器与打印宿主必须使用相同字体和资源版本；`printDocument` 固定 HTML/CSS 与分页，不会打包外部资源字节。完全离线且需要长期保存时，由宿主提供 data URL 或稳定的本地资源。
+
+`completePdf()` 不启动浏览器，只验证实际 PDF 页数和纸张尺寸，再写入精确位置的书签。它不能通过页数判断所有像素是否一致；模板、字体与真实应用版本仍需集成验收。输入错误为 `INPUT_INVALID`，打印尺寸/页数不一致为 `RENDER_FAILED`，`phase` 为 `export`。
+
+## 页眉页脚
+
+- `pageTemplate.header` / `footer` 是普通 HTML，位于 `@page` 预留的上下边距内；可放 Logo、文字和页码。
+- `[data-pageweft-page]`、`[data-pageweft-pages]` 分别显示物理页号和总页数。
+- 设置 `--pageweft-page-number-style: lower-roman`、`upper-roman` 或 `cjk-ideographic` 可改变显示格式；目录和书签仍使用物理页号。
+- 封面使用 `pageTemplate.firstPage: { header: "", footer: "" }` 隐藏装饰；未提供的首页面字段继承普通模板。
+- 模板图片加载失败会报 `RESOURCE_FAILED`；超出预留边距会报 `CONTENT_OVERSIZE`。
+- 模板会移除脚本、事件属性和普通 HTML ID，并标记为装饰内容。SVG ID 及其片段/URL 引用会按页隔离；模板样式请使用 class/数据属性，不依赖 ID 选择器。内容高度固定在页边距中，不会自动挤压正文。
+- 启用 `pageTemplate` 后使用 DOM 模板打印，不再输出原生 `@page` margin-box 内容，因此不依赖 Chromium 131 的原生页边距能力。
+- 这是固定页眉页脚接口，不解释 Paged.js 的 `position: running()` / `content: element()`；接入时把已有页眉 HTML 放进模板即可。
+
+## 目录与书签分别配置
+
+`toc: true` 保留原有行为：生成可见目录、导航和 PDF 书签。`outline: true` 可独立收集 `h1–h6`，不添加目录页；结果在 `report.outline`。`outline: false` 禁止自动 PDF 书签，但保留可见目录。两者分别给出选项时，分别收集各自的标题。
+
+项目元数据可直接映射，不必把层级压成 HTML 标题级别：
+
+```ts
+outline: {
+  selector: "[data-toc-title]",
+  titleAttribute: "data-title",
+  levelAttribute: "data-toc-title"
+}
+```
+
+`toc` 也支持这三个字段。层级必须为正整数，标题属性必须存在，ID 必须唯一；错误给出 `TOC_INVALID_INPUT` 和目标 ID。
+
+## 内容与资源
+
+- Element/DocumentFragment 的 Canvas 转为 PNG 图片；输入自身不变。脚本准备路径使用同一捕获逻辑。污染的 Canvas 明确失败，不能静默变成空白图。
+- 文档级 class/style/lang/dir 与普通表单当前值进入快照。Shadow DOM、视频帧和交互组件内部状态仍需宿主转成静态内容。
+- `baseUrl` 是绝对资源基址；Node 的 `baseDirectory` 保持原有目录访问限制，两者不可同时指定。`baseUrl` 不会绕过 Node 默认的远程资源禁用。
+- CSS 应通过 `css` 或内嵌 `style` 提供。外部 `link rel=stylesheet` 和 `@import` 尚不自动内联，会产生诊断；严格资源模式会阻止导出。
+- `resourceMode: "error"` 遇到坏图或加载失败的字体时报错；默认 `warn` 保留旧行为。字体缺字和系统 fallback 不等同于加载失败，仍需要语料验证。
+- `oversizeMode: "error"` 禁止缩放与溢出；`minScale` 为 0–1 之间、不含 0 的最小缩放比例，仅在 `scale` 模式下生效。默认不设下限，以兼容现有调用。
+- 超高纯文本单元格按字素分片，保留行内结构与重复表头。跨行合并单元格、图片或嵌套表格不强行拆单元格，使用明确的 oversize 策略。
+- `break-before/after: avoid/avoid-page` 在可容纳整组时保持相邻块同页；强制分页优先。整组超页时记录 `BREAK_AVOID_RELAXED`，允许正常分页。
+- `--pageweft-footnote-continuation` 可覆盖脚注续页提示，例如 `"(continued) "`。
+
+## 验收入口
+
+`test/desktop-dx.acceptance.ts` 覆盖快照内容、分页约束、长单元格、模板、独立书签、失败保留旧预览，以及销毁预览后打印和 PDF 校验。`pnpm run test:browser` 包含这些检查；现有 Node/CLI、目录 PDF、包消费测试继续运行。
+
+Chrome 自动化通过与真实 Electron 应用验收是不同证据。接入 Lattics 后，还需用其打包版本验证自定义协议、字体、分析表、公式和真实长项目。
+
+宿主已安装 Electron 时，还可执行 `"/path/to/Electron" scripts/electron-smoke.cjs`。脚本使用独立临时 profile，验证 Logo、实际罗马页码和同份快照的 PDF/书签，不启动宿主应用或读取其用户数据。已在 Electron 30.5.1 / Chromium 124.0.6367.243 上验证；该检查不要求 SDK 新增 Electron 依赖。
