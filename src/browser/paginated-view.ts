@@ -12,6 +12,8 @@ import { parsePaginationReport } from "../pagination-report.js"
 import { resolveRenderOptions, type RenderOptions } from "../render-options.js"
 import { waitForLoad } from "./load-event.js"
 import { cloneRenderedTree } from "./rendered-snapshot.js"
+import { createPrintDocument } from "./print-document.js"
+import type { PrintDocument } from "../print-document.js"
 
 export type PaginatedViewSource = string | Element | DocumentFragment
 export type PaginatedViewRequest = Omit<RenderInput, "html" | "printBackground"> & Readonly<{
@@ -34,6 +36,8 @@ export type PaginatedViewResult = Readonly<{
   durationMs: number
   report: PaginationReport
   frame: HTMLIFrameElement
+  /** Frozen layout for the host's print window; remains valid after the view is destroyed. */
+  printDocument: PrintDocument
 }>
 
 export class PaginatedViewSupersededError extends PageweftError {
@@ -150,6 +154,8 @@ export class PaginatedView {
       }
       const frameDocument = frame.contentDocument
       if (!frameDocument) throw new Error("分页后无法访问浏览器视图")
+      const printDocument = createPrintDocument(frameDocument, report, input.outline !== false)
+      current()
       frame.style.cssText = `display:block;width:100%;min-height:480px;border:0;height:${Math.ceil(frameDocument.documentElement.scrollHeight)}px`
       frame.removeAttribute("aria-hidden")
       frame.removeAttribute("tabindex")
@@ -172,7 +178,8 @@ export class PaginatedView {
         pages: Object.freeze(pages),
         durationMs: report.diagnostics.performance.totalMs,
         report,
-        frame
+        frame,
+        printDocument
       })
     } catch (error) {
       frame?.remove()

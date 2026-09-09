@@ -1,0 +1,13 @@
+import type { TocEntry } from "./toc.js"
+
+export type PrintTarget = Readonly<{ id: string; page: number; xMm: number; yMm: number }>
+
+/** Serializable across Electron IPC. Print html directly; do not paginate it again. */
+export type PrintDocument = Readonly<{
+  html: string
+  pageCount: number
+  widthMm: number
+  heightMm: number
+  outline: ReadonlyArray<TocEntry>
+  targets: ReadonlyArray<PrintTarget>
+}>

@@ -1,0 +1,19 @@
+import assert from "node:assert/strict"
+import { it } from "node:test"
+import { PDFDocument } from "pdf-lib"
+import { completePdf, InputError, PageweftError } from "../src/node.js"
+
+it("validates serialized print metadata and rejects PDF mismatches before returning output", async () => {
+  const pdf = await PDFDocument.create()
+  pdf.addPage([148 * 72 / 25.4, 210 * 72 / 25.4])
+  const bytes = await pdf.save()
+  const document = { pageCount: 1, widthMm: 148, heightMm: 210, outline: [], targets: [] }
+  assert.equal(await completePdf(bytes, document), bytes)
+  await assert.rejects(completePdf(bytes, { ...document, pageCount: NaN }), InputError)
+  await assert.rejects(completePdf(bytes, { ...document, widthMm: 210 }),
+    (error) => error instanceof PageweftError && error.code === "RENDER_FAILED" && error.phase === "export")
+  const target = { id: "a", page: 1, xMm: 20, yMm: 20 }
+  await assert.rejects(completePdf(bytes, { ...document, targets: [target, target] }), InputError)
+  await assert.rejects(completePdf(new Uint8Array([1, 2, 3]), document),
+    (error) => error instanceof PageweftError && error.phase === "export")
+})

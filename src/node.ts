@@ -8,6 +8,7 @@ export {
 } from "./contract.js"
 export type { RenderRequest, RenderInput } from "./contract.js"
 export type { RenderOptions } from "./render-options.js"
+export type { PrintDocument, PrintTarget } from "./print-document.js"
 export type { InputIssue } from "./contract.js"
 export { PageweftError, RenderAbortedError, RenderTimeoutError } from "./errors.js"
 export type { RenderErrorCode, RenderPhase } from "./errors.js"
@@ -15,6 +16,7 @@ export type { PaginationDiagnostics, PaginationPerformance, PaginationDecision, 
 export { TocError } from "./toc.js"
 export type { TocEntry, TocOptions, TocReport, OutlineOptions } from "./toc.js"
 export { HeadlessRenderTimeoutError, renderPdf } from "./headless/render-pdf.js"
+export { completePdf } from "./headless/complete-pdf.js"
 export type {
   HeadlessPdfOptions,
   PaginationReport,
