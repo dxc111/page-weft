@@ -94,7 +94,8 @@ describe("published developer documentation", () => {
     try {
       await page.goto(`${site.url}#/playground`)
       await completed(page)
-      for (const example of ["article", "toc", "table", "footnotes", "invoice"]) {
+      const examples = await page.$$eval('[data-example] option', (options) => options.map((option) => (option as HTMLOptionElement).value))
+      for (const example of examples) {
         await page.select("[data-example]", example)
         await completed(page)
         const report = await page.$eval("[data-report]", (node) => JSON.parse(node.textContent!))
@@ -114,6 +115,44 @@ describe("published developer documentation", () => {
           assert.ok(await frame.$$eval('.h2p-page', (pages) => pages.filter((page) => page.querySelector('tbody')).every((page) => page.querySelector('thead'))))
         }
         if (example === "footnotes") assert.equal(report.diagnostics.footnotes.placed, 6)
+        if (example === "research") {
+          assert.equal(report.diagnostics.pageGeometry.width, 148)
+          assert.equal(report.pageCount, 3)
+          assert.equal(report.toc, undefined)
+          assert.deepEqual(report.outline.map((entry: { title: string; children: { title: string }[] }) =>
+            [entry.title, ...entry.children.map((child) => child.title)]), [["山间书店：阅读空间研究", "01 研究计划", "02 设计讨论"]])
+          assert.equal(await frame.$('[data-page-number="1"] [data-pageweft-header]'), null)
+          assert.equal(await frame.$('[data-page-number="1"] [data-pageweft-footer]'), null)
+          assert.equal((await frame.$$('[data-pageweft-header] svg')).length, report.pageCount - 1)
+          assert.equal(await frame.$eval('[data-pageweft-footer]', (node) => getComputedStyle(node).getPropertyValue('--pageweft-page-number-style').trim()), 'upper-roman')
+        }
+        if (example === "interview") {
+          assert.ok(report.pageCount >= 3)
+          assert.ok(report.diagnostics.decisions.some((entry: { code: string }) => entry.code === 'TABLE_CELL_SPLIT'))
+          const text = await page.evaluate(() => {
+            const source = new DOMParser().parseFromString(document.querySelector<HTMLTextAreaElement>('[data-html]')!.value, 'text/html')
+            const output = document.querySelector<HTMLIFrameElement>('[data-preview] iframe')!.contentDocument!
+            return [source, output].map((doc) => [...doc.querySelectorAll('tbody tr td:nth-child(2)')].map((cell) => cell.textContent).join('').replace(/\s/g, ''))
+          })
+          assert.equal(text[1], text[0], 'long cell text must survive exactly once')
+          assert.ok(await frame.$$eval('.h2p-page', (pages) => pages.filter((page) => page.querySelector('tbody')).every((page) => page.querySelector('thead'))))
+          assert.ok(await frame.$$eval('td', (cells) => cells.every((cell) => getComputedStyle(cell).fontSize === '13px')))
+        }
+        if (example === "reading") {
+          assert.equal(report.pageCount, 1)
+          const chart = await frame.$eval('img[data-pageweft-canvas]', async (image) => {
+            await image.decode()
+            const canvas = document.createElement('canvas')
+            canvas.width = image.naturalWidth; canvas.height = image.naturalHeight
+            const context = canvas.getContext('2d')!
+            context.drawImage(image, 0, 0)
+            const label = context.getImageData(32, 70, 120, 65).data
+            return { pixel: [...context.getImageData(210, 108, 1, 1).data],
+              hasLabel: label.some((value, index) => index % 4 === 0 && value < 150 && label[index + 3] === 255) }
+          })
+          assert.deepEqual(chart.pixel, [39, 128, 108, 255], 'the first Canvas bar must be painted')
+          assert.ok(chart.hasLabel, 'Canvas text must also be painted when preparing an inert document')
+        }
         if (example === "invoice") {
           assert.equal(report.pageCount, 1)
           const amounts = await frame.$$eval('[aria-label="报价明细"] tbody tr', (rows) => rows.map((row) =>
@@ -123,6 +162,56 @@ describe("published developer documentation", () => {
         }
       }
       assert.deepEqual(failures, [])
+    } finally { await page.close() }
+  })
+
+  it("retains preset options in edited drafts and snippets, and clears them when switching sources", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.goto(site.url)
+      await completed(page)
+      await page.select('[data-example]', 'research')
+      await completed(page)
+      await edit(page, '[data-margin]', '20')
+      await page.click('[data-run]')
+      await completed(page)
+      await page.click('[data-open-code]')
+      for (const target of ['browser', 'node']) {
+        await page.select('[data-target]', target)
+        const code = await page.$eval('[data-code]', (node) => (node as HTMLTextAreaElement).value)
+        assert.match(code, /"pageTemplate":/)
+        assert.match(code, /"titleAttribute": "data-bookmark"/)
+        assert.match(code, /"marginMm": 20/)
+        assert.match(code, /"resourceMode": "error"/)
+      }
+      await page.click('[data-close-code]')
+      await page.evaluate(() => { location.hash = '#/docs/browser' })
+      await page.waitForSelector('[data-article] h1')
+      await page.click('[data-nav="playground"]')
+      await completed(page)
+      assert.equal((await page.$eval('[data-report]', (node) => JSON.parse(node.textContent!))).outline[0].children.length, 2)
+      await page.select('[data-example]', 'reading')
+      await completed(page)
+      const source = await page.$eval('[data-html]', (node) => (node as HTMLTextAreaElement).value)
+      await edit(page, '[data-html]', source.replace('data-hours>12', 'data-hours>16'))
+      await page.evaluate(() => { location.hash = '#/docs/browser' })
+      await page.waitForSelector('[data-article] h1')
+      await page.click('[data-nav="playground"]')
+      await completed(page)
+      assert.match(await page.$eval('[data-preview] iframe', (node) =>
+        (node as HTMLIFrameElement).contentDocument!.querySelector('img[data-pageweft-canvas]')!.getAttribute('alt')!), /六月阅读16小时/)
+      await page.click('[data-open-code]')
+      await page.select('[data-target]', 'node')
+      const code = await page.$eval('[data-code]', (node) => (node as HTMLTextAreaElement).value)
+      assert.match(code, /scripts: \{ enabled: true \}/)
+      assert.match(code, /"minScale": 0.8/)
+      assert.doesNotMatch(code, /"pageTemplate":/)
+      await page.click('[data-close-code]')
+      await page.select('[data-example]', 'article')
+      await completed(page)
+      assert.match(await page.$eval('.pg-status-detail', (node) => node.textContent!), /默认不执行/)
+      await page.click('[data-open-code]')
+      assert.doesNotMatch(await page.$eval('[data-code]', (node) => (node as HTMLTextAreaElement).value), /"(?:scripts|pageTemplate|minScale|outline)":/)
     } finally { await page.close() }
   })
 
@@ -298,6 +387,8 @@ describe("published developer documentation", () => {
       })
       await page.goto(`${site.url}#/playground`)
       await completed(page)
+      await page.select('[data-example]', 'reading')
+      await completed(page)
       await page.click('[data-input-mode="url"]')
       await page.type("[data-url]", "https://example.com/article/")
       await page.click('[data-url-form] button[type="submit"]')
@@ -316,7 +407,10 @@ describe("published developer documentation", () => {
       assert.match(html, /https:\/\/example.com\/guide/)
       assert.doesNotMatch(html, /<script/)
       await page.click("[data-open-code]")
-      assert.match(await page.$eval("[data-code]", (node) => (node as HTMLTextAreaElement).value), /Imported URL document/)
+      const code = await page.$eval("[data-code]", (node) => (node as HTMLTextAreaElement).value)
+      assert.match(code, /Imported URL document/)
+      assert.doesNotMatch(code, /scripts:|"(?:minScale|resourceMode)":|getContext/)
+      assert.match(await page.$eval('.pg-status-detail', (node) => node.textContent!), /默认不执行/)
     } finally { await page.close() }
   })
 

@@ -10,6 +10,7 @@ import puppeteer from "puppeteer-core"
 import { integrationCode } from "../docs/src/playground/code.js"
 import { chromiumExecutable } from "./support/chromium.js"
 import { serveDirectory } from "./support/static-server.js"
+import { PDFDict, PDFDocument, PDFName } from "pdf-lib"
 
 it("runs both generated snippets using the documentation site's downloadable package", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "pageweft-docs-consumer-"))
@@ -20,12 +21,25 @@ it("runs both generated snippets using the documentation site's downloadable pac
     await writeFile(path.join(directory, "package.json"), '{"private":true,"type":"module"}')
     await exec("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund",
       path.resolve("docs/dist/public/downloads/pageweft.tgz")], { cwd: directory, timeout: 180_000, maxBuffer: 4 * 1024 * 1024 })
-    const request = { source: "<h1>Installed documentation example</h1>", css: "h1 { color: navy; }", toc: true }
-    await writeFile(path.join(directory, "render.mjs"), integrationCode(request, "node"))
+    const request = {
+      source: '<h1 data-bookmark="Saved project" data-level="1">Installed documentation example</h1><canvas width="40" height="40" aria-label="Painted chart"></canvas>',
+      css: 'h1 { color: navy; }', format: 'A5' as const, marginMm: 20, resourceMode: 'error' as const, minScale: 0.8,
+      outline: { selector: '[data-bookmark]', titleAttribute: 'data-bookmark', levelAttribute: 'data-level' },
+      pageTemplate: { header: 'Project header', footer: '<span data-pageweft-page></span>' }
+    }
+    const prepareSource = (source: Document) => {
+      const context = source.querySelector('canvas')!.getContext('2d')!
+      context.fillStyle = 'red'
+      context.fillRect(0, 0, 40, 40)
+    }
+    await writeFile(path.join(directory, "render.mjs"), integrationCode(request, "node", prepareSource))
     await exec(process.execPath, ["render.mjs"], { cwd: directory,
       env: { ...process.env, CHROMIUM_EXECUTABLE_PATH: await chromiumExecutable() }, timeout: 30_000 })
     assert.equal((await readFile(path.join(directory, "document.pdf"))).subarray(0, 5).toString(), "%PDF-")
-    await writeFile(path.join(directory, "preview.js"), integrationCode(request, "browser"))
+    const pdf = await PDFDocument.load(await readFile(path.join(directory, 'document.pdf')))
+    assert.equal(pdf.getPageCount(), 1)
+    assert.ok(pdf.catalog.lookup(PDFName.of('Outlines'), PDFDict))
+    await writeFile(path.join(directory, "preview.js"), integrationCode(request, "browser", prepareSource))
     await build({ absWorkingDir: directory, entryPoints: ["preview.js"], outfile: "browser.js",
       bundle: true, format: "esm", platform: "browser", target: "chrome120" })
     await writeFile(path.join(directory, "index.html"), '<!doctype html><div id="preview"></div><script type="module" src="./browser.js"></script>')
@@ -35,6 +49,10 @@ it("runs both generated snippets using the documentation site's downloadable pac
     await page.waitForFunction(() => document.querySelector<HTMLIFrameElement>("#preview iframe")?.contentDocument?.querySelector(".h2p-page"))
     assert.match(await page.$eval("#preview iframe", (node) =>
       (node as HTMLIFrameElement).contentDocument!.body.textContent), /Installed documentation example/)
+    assert.equal(await page.$eval('#preview iframe', (node) =>
+      (node as HTMLIFrameElement).contentDocument!.querySelector('[data-pageweft-header]')!.textContent), 'Project header')
+    assert.match(await page.$eval('#preview iframe', (node) =>
+      (node as HTMLIFrameElement).contentDocument!.querySelector('img[data-pageweft-canvas]')!.getAttribute('src')!), /^data:image\/png;base64,/)
     const guide = await readFile("docs/content/getting-started.md", "utf8")
     const nodeSnippet = /```js\n([\s\S]*?)```/.exec(guide)?.[1]
     const browserSnippet = /```ts\n([\s\S]*?)```/.exec(guide)?.[1]
