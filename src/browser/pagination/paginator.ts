@@ -10,6 +10,7 @@ import {
 } from "./extensions.js"
 import { canPaginateTable, tablePaginationSteps } from "./table.js"
 import { canSplitText, textPaginationSteps } from "./text.js"
+import { keepTogether } from "./keep-together.js"
 import {
   completeLayout,
   cooperativeScheduler,
@@ -80,6 +81,7 @@ const placeElement = (
   const style = snapshot.styleOf(source)
   if (style.display === "none") return
   writer.beginElement(forcedBreak(style.breakBefore) ? style.breakBefore : undefined, source)
+  keepTogether(source, path, writer, snapshot)
   const splittable = canSplitContainer(source, style, snapshot.styleOf)
 
   if (splittable && !fitsAnEmptyPage(source, writer)) {
