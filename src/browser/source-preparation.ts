@@ -1,6 +1,7 @@
 import { sanitizeSnapshot } from "./sanitize-snapshot.js"
 import { abortable } from "../render-task.js"
 import { PageweftError } from "../errors.js"
+import { cloneRenderedTree } from "./rendered-snapshot.js"
 
 export type ScriptExecutionOptions = Readonly<{
   enabled?: boolean
@@ -30,6 +31,7 @@ export class SourcePreparationError extends PageweftError {
 
 const bridgeSource = (token: string, ready: "load" | "signal", timeoutMs: number) => `(() => {
   const sanitizeSnapshot = ${sanitizeSnapshot.toString()};
+  const cloneRenderedTree = ${cloneRenderedTree.toString()};
   const token = ${JSON.stringify(token)};
   const readyMode = ${JSON.stringify(ready)};
   const timeoutMs = ${JSON.stringify(timeoutMs)};
@@ -69,7 +71,12 @@ const bridgeSource = (token: string, ready: "load" | "signal", timeoutMs: number
     finished = true;
     clearTimeout(timer);
     document.querySelectorAll("*").forEach(refOf);
-    const clone = document.cloneNode(true);
+    let clone;
+    try { clone = cloneRenderedTree(document); }
+    catch (error) {
+      failures.push({ code: "RESOURCE_ERROR", phase: "resource", message: "无法捕获渲染状态：" + String(error) });
+      clone = document.cloneNode(true);
+    }
     sanitizeSnapshot(clone);
     const result = {
       token,

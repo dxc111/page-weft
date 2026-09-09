@@ -71,7 +71,11 @@ export const paginate = async (
           css = resolvedCss
           const snapshot = source.cloneNode(true) as HTMLElement
           snapshot.querySelectorAll("style").forEach((node) => node.remove())
-          html = snapshot.innerHTML
+          const root = document.documentElement.cloneNode(false) as HTMLElement
+          const body = document.body.cloneNode(false) as HTMLElement
+          body.innerHTML = snapshot.innerHTML
+          root.append(body)
+          html = root.outerHTML
         }
         fillTocPages(source, targets)
         checkBudget()
