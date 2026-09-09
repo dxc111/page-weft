@@ -8,7 +8,15 @@ export type TocEntry = Readonly<{
   children: ReadonlyArray<TocEntry>
 }>
 
-export type TocOptions = Readonly<{
+export type OutlineOptions = Readonly<{
+  /** Defaults to h1–h6 for outline-only output. */
+  selector?: string
+  /** Optional source attributes for project titles and numeric hierarchy levels. */
+  titleAttribute?: string
+  levelAttribute?: string
+}>
+
+export type TocOptions = OutlineOptions & Readonly<{
   /** Heading selector for automatic directories; defaults to h1,h2,h3. */
   selector?: string
   title?: string

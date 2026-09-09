@@ -70,7 +70,7 @@ ${firstPageMargins ? `.h2p-page[data-page-number="1"] {
 .h2p-footnote[data-h2p-footnote-display="block"] + .h2p-footnote { margin-top: .6em !important; }
 .h2p-footnote-marker { grid-column: 1 !important; }
 .h2p-footnote-body { grid-column: 2 !important; margin: 0 !important; }
-.h2p-footnote-body[data-h2p-footnote-continuation]::before { content: "(续) "; font-style: italic; }
+.h2p-footnote-body[data-h2p-footnote-continuation]::before { content: var(--pageweft-footnote-continuation, "(续) "); font-style: italic; }
 [data-h2p-footnote-ref] { font-size: .75em; line-height: 0; vertical-align: super; }
 .h2p-transform-slot, .h2p-scale-slot { width: 100% !important; position: relative !important; }
 .h2p-transform-slot > *, .h2p-scaler { transform-origin: top left !important; }

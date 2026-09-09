@@ -4,6 +4,7 @@ import type { RenderRequest } from "../../contract.js"
 type PaperSize = readonly [number, number]
 const fallbackSizes = {
   A4: [210, 297],
+  A5: [148, 210],
   Letter: [215.9, 279.4],
   Legal: [215.9, 355.6]
 } as const satisfies Record<RenderRequest["format"], PaperSize>

@@ -28,9 +28,9 @@ const failure = Schema.Struct({
   node: Schema.optional(Schema.Struct({ tagName: Schema.String, html: Schema.String })),
   action: Schema.Literal("abort", "continue", "keep", "skip", "replace")
 })
-const tocEntry: Schema.Schema<TocEntry> = Schema.suspend(() => Schema.Struct({
+export const tocEntrySchema: Schema.Schema<TocEntry> = Schema.suspend(() => Schema.Struct({
   id: Schema.String, title: Schema.String, level: count, page: count, pageLabel: Schema.String,
-  children: Schema.Array(tocEntry)
+  children: Schema.Array(tocEntrySchema)
 }))
 
 const diagnostics = Schema.Struct({
@@ -64,7 +64,8 @@ const diagnostics = Schema.Struct({
 
 const report = Schema.Struct({
   pageCount: count, warnings: Schema.Array(Schema.String), diagnostics,
-  toc: Schema.optional(Schema.Struct({ entries: Schema.Array(tocEntry), passes: count }))
+  toc: Schema.optional(Schema.Struct({ entries: Schema.Array(tocEntrySchema), passes: count })),
+  outline: Schema.optional(Schema.Array(tocEntrySchema))
 })
 export type PaginationReport = typeof report.Type
 export type PaginationDiagnostics = typeof diagnostics.Type

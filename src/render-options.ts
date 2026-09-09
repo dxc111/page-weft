@@ -5,6 +5,10 @@ import type { FailurePolicy } from "./browser/failure-policy.js"
 const timeout = Schema.Number.pipe(Schema.int(), Schema.between(1, 2_147_483_647))
 const optional = <S extends Schema.Schema.Any>(schema: S) => Schema.optionalWith(schema, { exact: true })
 const fields = {
+  baseUrl: optional(Schema.String.pipe(Schema.filter((value) => {
+    try { return !["javascript:", "data:", "blob:"].includes(new URL(value).protocol) }
+    catch { return false }
+  }, { message: () => "baseUrl 必须是可访问资源的绝对 URL" }))),
   timeoutMs: optional(Schema.Number.pipe(Schema.int(), Schema.between(0, 2_147_483_647))),
   signal: optional(Schema.declare<AbortSignal>((value): value is AbortSignal => value !== null && typeof value === "object" &&
     "aborted" in value && typeof value.aborted === "boolean" &&
@@ -31,7 +35,11 @@ const parse = <A>(schema: Schema.Schema<A>, input: unknown): A => {
   return result.right
 }
 export const parseRenderOptions = (input: unknown): RenderOptions => parse(renderOptions, input)
-export const parseHeadlessOptions = (input: unknown): HeadlessPdfOptions => parse(headlessOptions, input)
+export const parseHeadlessOptions = (input: unknown): HeadlessPdfOptions => {
+  const options = parse(headlessOptions, input)
+  if (options.baseUrl && options.baseDirectory) throw new InputError({ message: "baseUrl 与 baseDirectory 只能指定一个" })
+  return options
+}
 
 export type LegacyRenderOptions = Pick<RenderOptions, "scripts" | "failurePolicy" | "failurePolicyTimeoutMs">
 export const resolveRenderOptions = (legacy: LegacyRenderOptions, options: RenderOptions): RenderOptions => {
