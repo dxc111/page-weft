@@ -1,4 +1,5 @@
 import type { RenderRequest } from "../../contract.js"
+import { prepareSections } from "./page-numbering.js"
 import { sanitizeSnapshot } from "../sanitize-snapshot.js"
 import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 import { installStyles } from "./styles.js"
@@ -144,6 +145,7 @@ export const prepareLayoutSource = async (
   for (const image of images) image.loading = "eager"
   const imageResults = await Promise.allSettled(images.map((image) => image.decode()))
   customize?.(source, sourceCss)
+  prepareSections(source, request)
   const footnotes = prepareFootnotes(source, warnings, translatedCss.found)
   const snapshot = indexSnapshot(source)
   imageResults.forEach((result, index) => {

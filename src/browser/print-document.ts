@@ -32,5 +32,6 @@ export const createPrintDocument = (source: Document, report: PaginationReport, 
   })
   const { width, height } = report.diagnostics.pageGeometry
   return Object.freeze({ html: `<!doctype html>${clone.documentElement.outerHTML}`,
+    ...(report.pageLabels ? { pageLabels: Object.freeze(report.pageLabels.map(label => Object.freeze({ ...label }))) } : {}),
     pageCount: report.pageCount, widthMm: width, heightMm: height, outline, targets: Object.freeze(targets) })
 }

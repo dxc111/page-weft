@@ -1,4 +1,5 @@
 import { TocError, type TocEntry, type TocOptions } from "../../toc.js"
+import type { PageLabel } from "../../page-numbering.js"
 
 type Entry = Omit<TocEntry, "children"> & { children: Entry[] }
 const directorySelector = '[data-pageweft-toc], nav[role~="doc-toc"]'
@@ -151,8 +152,9 @@ export const prepareToc = (source: HTMLElement, options: TocOptions, visible = t
   }
 }
 
-export const fillTocPages = (source: HTMLElement, pages: ReadonlyMap<string, number>) => {
+export const fillTocPages = (source: HTMLElement, pages: ReadonlyMap<string, number>, labels?: ReadonlyArray<PageLabel>) => {
   for (const slot of source.querySelectorAll<HTMLElement>("[data-pageweft-page-number]")) {
-    slot.textContent = String(pages.get(slot.dataset.pageweftPageNumber!) ?? 0)
+    const page = pages.get(slot.dataset.pageweftPageNumber!) ?? 0
+    slot.textContent = labels?.[page - 1]?.label ?? String(page)
   }
 }

@@ -1,6 +1,7 @@
 // TypeScript source; bundled for the browser runtime.
 import type { RenderRequest } from "../../contract.js"
 import type { PaginationReport } from "../../pagination-report.js"
+import { resolvePageLabels } from "./page-numbering.js"
 export type { PaginationReport } from "../../pagination-report.js"
 import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 import { PageWriter, type PaginationDecision } from "./page-writer.js"
@@ -202,7 +203,8 @@ export const paginate = async (
   writer.removeEmptyTail()
   source.remove()
   await writer.finalize()
-  const report = collectPaginationReport(writer, pageGeometry, sourceHeight)
+  const pageLabels = resolvePageLabels(request)
+  const report = { ...collectPaginationReport(writer, pageGeometry, sourceHeight), ...(pageLabels ? { pageLabels } : {}) }
   await extensionHost.observe({
     type: "completed",
     pageCount: report.pageCount,
