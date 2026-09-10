@@ -1,7 +1,6 @@
 import type { PaginationReport } from "./pagination/paginator.js"
 import { paginate } from "./pagination/toc-pagination.js"
 import { browserRuntimeKey, type BrowserRuntimeWindow } from "./browser-protocol.js"
-import { addTocNavigation } from "./toc-navigation.js"
 import { applyPageTemplate } from "./page-template.js"
 
 const decorateView = (report: PaginationReport) => {
@@ -35,7 +34,12 @@ runtimeWindow[browserRuntimeKey] = Object.freeze({
     const report = await paginate(request)
     await applyPageTemplate(request, report)
     decorateView(report)
-    if (report.toc) addTocNavigation(report.toc.entries)
+    for (const link of document.querySelectorAll<HTMLAnchorElement>(".h2p-output [data-pageweft-toc] a[href^='#']")) {
+      link.addEventListener("click", (event) => {
+        event.preventDefault()
+        document.getElementById(decodeURIComponent(link.hash.slice(1)))?.scrollIntoView({ block: "start" })
+      })
+    }
     return report
   }
 })

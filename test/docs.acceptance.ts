@@ -62,7 +62,7 @@ describe("published developer documentation", () => {
     } finally { await page.close() }
   })
 
-  it("keeps one preview scroll container after TOC resizing and zoom changes", async () => {
+  it("keeps one preview scroll container with document TOC links and zoom changes", async () => {
     const page = await browser.newPage()
     try {
       await page.setViewport({ width: 693, height: 750 })
@@ -78,12 +78,10 @@ describe("published developer documentation", () => {
         }, { timeout: 2000 })
       }
       const frame = page.frames().find((item) => item !== page.mainFrame())!
-      await frame.$eval('[data-pageweft-navigation] a[href="#chapter-2"]', (node) => (node as HTMLAnchorElement).click())
+      assert.equal(await frame.$('[data-pageweft-navigation]'), null)
+      await frame.$eval('[data-pageweft-toc] a[href="#chapter-2"]', (node) => (node as HTMLAnchorElement).click())
       assert.equal(await frame.evaluate(() => scrollY), 0, 'TOC links scroll the outer reader')
       await page.waitForFunction(() => document.querySelector('.pg-preview-scroll')!.scrollTop > 0, { timeout: 2000 })
-      const before = await page.$eval('[data-preview] iframe', (node) => node.clientHeight)
-      await frame.$eval('[data-pageweft-navigation] summary', (node) => (node as HTMLElement).click())
-      await page.waitForFunction((height) => document.querySelector('[data-preview] iframe')!.clientHeight < height, {}, before)
     } finally { await page.close() }
   })
 
@@ -106,7 +104,8 @@ describe("published developer documentation", () => {
         assert.ok(await frame.$$eval(".h2p-page", (pages) => pages.every((page) => page.textContent!.trim().length > 0)), `${example}: no empty pages`)
         if (example === "toc") {
           assert.equal(report.toc.entries.length, 3)
-          await frame.click('[data-pageweft-navigation] a[href="#chapter-2"]')
+          assert.equal(await frame.$('[data-pageweft-navigation]'), null)
+          await frame.$eval('.h2p-output [data-pageweft-toc] a[href="#chapter-2"]', (node) => (node as HTMLAnchorElement).click())
           assert.ok(await frame.$("#chapter-2"))
         }
         if (example === "table") {

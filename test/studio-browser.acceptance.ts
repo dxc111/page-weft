@@ -279,7 +279,7 @@ describe("static browser studio", () => {
       assert.ok(frame, "preview iframe was not created")
       assert.ok(await frame.$$eval(".h2p-page", (pages) => pages.length) >= 1)
       assert.ok(await frame.$("[data-pageweft-toc]"))
-      assert.ok(await frame.$("[data-pageweft-navigation] a"))
+      assert.equal(await frame.$("[data-pageweft-navigation]"), null)
       assert.deepEqual(apiRequests, [])
     } finally {
       await page.close()

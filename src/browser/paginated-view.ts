@@ -163,7 +163,7 @@ export class PaginatedView {
       for (const child of [...this.#container.childNodes]) if (child !== frame) child.remove()
       this.#frame = frame
       this.#resize?.disconnect()
-      // TOC expansion and host resizing can change the canvas after its first measurement.
+      // Host resizing can change the canvas after its first measurement.
       const visibleFrame = frame
       const resize = () => {
         const scrollbar = visibleFrame.contentWindow!.innerHeight - frameDocument.documentElement.clientHeight
