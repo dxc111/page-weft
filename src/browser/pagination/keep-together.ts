@@ -5,10 +5,49 @@ import type { Snapshot } from "./source.js"
 const avoid = (value: string) => value === "avoid" || value === "avoid-page"
 const forced = (value: string) => ["always", "page", "left", "right", "recto", "verso"].includes(value)
 
+const anonymousSpace = (node: Element) => node.hasAttribute("data-h2p-anonymous-text") && !node.textContent?.trim()
+const nextContentSibling = (node: Element) => {
+  let next = node.nextElementSibling
+  while (next && anonymousSpace(next)) next = next.nextElementSibling
+  return next
+}
+
+// Keep an introductory list item with the first branch, without requiring the
+// entire nested list to fit. Each level contributes its first content block.
+const listLead = (list: HTMLElement): HTMLElement => {
+  const clone = list.cloneNode(false) as HTMLElement
+  const item = list.querySelector<HTMLElement>(":scope > li")
+  if (!item) return clone
+  const lead = item.cloneNode(true) as HTMLElement
+  const first = [...lead.children].find(child => !anonymousSpace(child))
+  if (first) {
+    const nested = nextContentSibling(first)
+    for (const child of [...lead.children]) if (child !== first) child.remove()
+    if (nested instanceof HTMLElement && nested.matches("ol,ul")) lead.append(listLead(nested))
+  }
+  clone.append(lead)
+  return clone
+}
+
 /** Test adjacent blocks in their real ancestor path, without committing trial footnotes. */
 export const keepTogether = (
   source: LayoutElement, path: ReadonlyArray<HTMLElement>, writer: PageWriter, snapshot: Snapshot
 ) => {
+  const nested = nextContentSibling(source)
+  if (writer.items > 0 && source.parentElement?.tagName === "LI" &&
+      nested instanceof HTMLElement && nested.matches("ol,ul") &&
+      !forced(snapshot.styleOf(source).breakAfter) && !forced(snapshot.styleOf(nested).breakBefore)) {
+    const intro = source.cloneNode(true) as LayoutElement
+    const lead = listLead(nested)
+    const trials = [writer.startTrial(source, intro, path), writer.startTrial(nested, lead, path)]
+    let move = false
+    try {
+      const height = lead.getBoundingClientRect().bottom - intro.getBoundingClientRect().top
+      writer.metrics.geometryReads += 2
+      move = height <= writer.pageContent.clientHeight + .75 && !trials.every(trial => trial.fits())
+    } finally { for (const trial of trials.reverse()) trial.dispose() }
+    if (move) writer.nextPage()
+  }
   const group = [source]
   let previous = source
   let next = source.nextElementSibling

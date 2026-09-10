@@ -191,6 +191,22 @@ describe("pagination content conservation", () => {
     }
   })
 
+  it("keeps list introductions with the first nested branch", async () => {
+    const page = await browser.newPage()
+    try {
+      const nested = `<ol><li><p id="parent">Parent</p><ul><li><p id="child">Child</p>
+        <ol><li><p id="leaf">Leaf</p>${"<p>Continued content</p>".repeat(45)}</li></ol>
+        </li></ul></li></ol>`
+      const result = await render(page, `<div style="height:650px"></div>${nested}`,
+        "body{font:14px/24px sans-serif}p,ol,ul{margin:0}ol,ul{padding-left:20px}")
+      const pages = await page.evaluate(() => ["parent", "child", "leaf"].map(id =>
+        document.getElementById(id)!.closest<HTMLElement>(".h2p-page")!.dataset.pageNumber))
+      assert.deepEqual(pages, ["2", "2", "2"])
+      assert.equal(result.overflowPages, 0)
+      assert.equal(result.text.match(/Continued content/g)?.length, 45)
+    } finally { await page.close() }
+  })
+
   it("completes a 500-level nested document without losing its leaf", async () => {
     const page = await browser.newPage()
     let nested = `<p>${"深层叶子文本".repeat(900)}</p>`

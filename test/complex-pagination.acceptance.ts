@@ -18,7 +18,7 @@ type ComplexState = Readonly<{
   footCount: number
   spanContinuations: number
   cloneDecorations: ReadonlyArray<Readonly<{ top: string; bottom: string; padding: string }>>
-  scaleMechanisms: ReadonlyArray<Readonly<{ zoom: string; transform: string }>>
+  scaledBoundsFit: boolean
   decisions: ReadonlyArray<string>
 }>
 
@@ -66,8 +66,11 @@ const render = async (
           const style = getComputedStyle(node)
           return { top: style.borderTopWidth, bottom: style.borderBottomWidth, padding: style.paddingTop }
         }),
-      scaleMechanisms: [...output.querySelectorAll<HTMLElement>(".h2p-scaler")]
-        .map((node) => ({ zoom: node.style.getPropertyValue("zoom"), transform: node.style.transform })),
+      scaledBoundsFit: [...output.querySelectorAll<HTMLElement>(".h2p-scaler")].every(node => {
+        const bounds = node.getBoundingClientRect()
+        const area = node.closest(".h2p-page-content")!.getBoundingClientRect()
+        return bounds.bottom <= area.bottom + 1 && bounds.right <= area.right + 1
+      }),
       decisions: report.diagnostics.decisions.map(({ code }) => code)
     }
   }, {
@@ -147,16 +150,17 @@ describe("complex pagination scenarios", () => {
     } finally { await page.close() }
   })
 
-  it("scales an oversized nested table explicitly without losing its content", async () => {
+  it("paginates an oversized nested table without shrinking or losing its content", async () => {
     const page = await browser.newPage()
     const rows = Array.from({ length: 46 }, (_, index) => `<tr><td>内表-${index + 1}</td><td>嵌套高表格记录 TOKEN-N-${index + 1}</td></tr>`).join("")
     try {
       const state = await render(page, `<table><tbody><tr><td><table id="nested"><tbody>${rows}</tbody></table></td></tr></tbody></table><p>缩放表格后的尾随内容</p>`,
         "@page{size:A4;margin:15mm 14mm 18mm}body{font:13px/1.62 sans-serif}table{width:100%;margin:12px 0 18px;border-collapse:collapse;font-size:11.5px}td{border:1px solid;padding:5px 6px}", "scale")
       assert.equal(normalize(state.outputText), normalize(state.sourceText))
-      assert.ok(state.decisions.includes("OVERSIZE_SCALED"))
+      assert.equal(state.decisions.includes("OVERSIZE_SCALED"), false)
+      assert.ok(state.tableFragments > 1)
       assert.equal(state.overflowCount, 0)
-      assert.ok(state.scaleMechanisms.some(({ zoom, transform }) => Number(zoom) < 1 && transform === ""))
+      assert.equal(state.scaledBoundsFit, true)
       assert.deepEqual(state.outputIds, state.sourceIds)
     } finally { await page.close() }
   })

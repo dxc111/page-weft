@@ -1,6 +1,7 @@
 // TypeScript source; bundled for the browser runtime.
 import type { PaginationMetrics } from "./metrics.js"
 import type { PageWriter } from "./page-writer.js"
+import { decorateListContainer } from "./list.js"
 
 type TextEntry = Readonly<{ node: Text; start: number; end: number }>
 type TextMap = Readonly<{
@@ -55,9 +56,16 @@ const cloneSlice = (
 
   const elementStart = cursor.offset
   const clone = source.cloneNode(false) as Element
+  let firstChild: Element | undefined
   for (const child of source.childNodes) {
     const piece = cloneSlice(child, start, end, cursor)
-    if (piece) clone.append(piece)
+    if (piece) {
+      clone.append(piece)
+      if (child instanceof Element && (source.tagName !== "OL" || child.tagName === "LI")) firstChild ??= child
+    }
+  }
+  if (source instanceof HTMLElement && clone instanceof HTMLElement) {
+    decorateListContainer(source, clone, firstChild ?? source, start > elementStart)
   }
   if (start > elementStart) clone.removeAttribute("id")
   if (clone.childNodes.length > 0) return clone
@@ -70,10 +78,15 @@ export const fragment = (source: HTMLElement, map: TextMap, start: number, end: 
   if (start > 0) shell.removeAttribute("id")
   shell.dataset.h2pFragment = start === 0 ? (end === map.total ? "only" : "first") : (end === map.total ? "last" : "middle")
   const cursor = { offset: 0 }
+  let firstChild: Element | undefined
   for (const child of source.childNodes) {
     const piece = cloneSlice(child, start, end, cursor)
-    if (piece) shell.append(piece)
+    if (piece) {
+      shell.append(piece)
+      if (child instanceof Element && (source.tagName !== "OL" || child.tagName === "LI")) firstChild ??= child
+    }
   }
+  decorateListContainer(source, shell, firstChild ?? source, start > 0)
   return shell
 }
 
@@ -91,7 +104,7 @@ const boundaryAtOrBefore = (boundaries: ReadonlyArray<number>, offset: number) =
   return best
 }
 
-const preferredBreak = (map: TextMap, startIndex: number, endIndex: number) => {
+export const preferredBreak = (map: TextMap, startIndex: number, endIndex: number) => {
   const start = map.boundaries[startIndex]!
   const end = map.boundaries[endIndex]!
   const text = map.text
@@ -227,6 +240,8 @@ function* bestEndForPage(
     yield
   }
 
+  // A complete remainder needs no break preference or widow adjustment.
+  if (best === map.boundaries.length - 1) return best
   const preferred = preferredBreak(map, startIndex, best)
   const ruled = yield* applyLineRules(map, startIndex, preferred, writer, lineRules)
   return linePolicyBreak(source, map, startIndex, ruled, writer)
@@ -234,7 +249,10 @@ function* bestEndForPage(
 
 export const canSplitText = (element: HTMLElement) => {
   if (!element.textContent?.trim()) return false
-  return !element.querySelector("img, svg, canvas, video, table, pre")
+  if (element.querySelector("img, svg, canvas, video, table, pre")) return false
+  // A linear text fragment cannot preserve independent flex/grid items (for example TOC rows).
+  return ![element, ...element.querySelectorAll("*")].some((node) =>
+    ["flex", "inline-flex", "grid", "inline-grid"].includes(getComputedStyle(node).display))
 }
 
 export function* textPaginationSteps(

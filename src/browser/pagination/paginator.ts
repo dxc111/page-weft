@@ -1,10 +1,10 @@
 // TypeScript source; bundled for the browser runtime.
 import type { RenderRequest } from "../../contract.js"
 import type { PaginationReport } from "../../pagination-report.js"
-import { resolvePageLabels } from "./page-numbering.js"
 export type { PaginationReport } from "../../pagination-report.js"
 import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 import { PageWriter, type PaginationDecision } from "./page-writer.js"
+import { resolvePageLabels } from "./page-numbering.js"
 import {
   createExtensionHost,
   type PaginationExtension
@@ -20,7 +20,7 @@ import {
 } from "./layout-run.js"
 import { createMetrics, measure } from "./metrics.js"
 import { collectPaginationReport } from "./report.js"
-import { prepareLayoutSource, hasBlockChildren, type Snapshot } from "./source.js"
+import { prepareLayoutSource, hasBlockChildren, forcedBreak, type Snapshot } from "./source.js"
 
 type LayoutIterator = Generator<void, boolean, void>
 type PaginationTask = Readonly<{
@@ -38,17 +38,17 @@ export type PaginationDependencies = Readonly<{
   prepareSource?: (source: HTMLElement, css: string) => void
 }>
 
-const forcedBreak = (value: string) => ["always", "page", "left", "right", "recto", "verso"].includes(value)
 const avoidBreak = (value: string) => ["avoid", "avoid-page"].includes(value)
 const atomicTags = new Set(["IMG", "SVG", "CANVAS", "VIDEO", "IFRAME", "PRE"])
 
 const canSplitContainer = (
   element: LayoutElement,
   style: ReturnType<Snapshot["styleOf"]>,
-  styleOf: Snapshot["styleOf"]
+  styleOf: Snapshot["styleOf"],
+  forcedInside: boolean
 ): element is HTMLElement => {
   if (!(element instanceof HTMLElement)) return false
-  if (avoidBreak(style.breakInside) || atomicTags.has(element.tagName)) return false
+  if ((avoidBreak(style.breakInside) && !forcedInside) || atomicTags.has(element.tagName)) return false
   if (["flex", "inline-flex", "grid", "inline-grid"].includes(style.display)) return false
   return hasBlockChildren(element, styleOf)
 }
@@ -63,13 +63,13 @@ const fitsAnEmptyPage = (source: LayoutElement, writer: PageWriter) => {
 const childTasks = (
   source: HTMLElement,
   path: ReadonlyArray<HTMLElement>,
-  breakAfter: boolean
+  breakAfter: string | undefined
 ): PaginationTask[] => {
   const childPath = [...path, source]
   const tasks: PaginationTask[] = [...source.children]
     .filter(isLayoutElement)
     .map((child) => ({ source: child, path: childPath }))
-  if (breakAfter) tasks.push({ breakAfter: "page" })
+  if (breakAfter) tasks.push({ breakAfter })
   return tasks
 }
 
@@ -81,12 +81,20 @@ const placeElement = (
 ): PaginationTask[] | void => {
   const style = snapshot.styleOf(source)
   if (style.display === "none") return
+  if (source.hasAttribute("data-h2p-anonymous-text") && !source.textContent?.trim() &&
+    ["normal", "nowrap"].includes(getComputedStyle(source).whiteSpace) && source.getBoundingClientRect().width === 0) {
+    // Keep source text separators without consuming a pending break or making an empty page nonempty.
+    writer.target(path, source).parent.append(document.createTextNode(source.textContent ?? ""))
+    writer.commitPath(path)
+    return
+  }
   writer.beginElement(forcedBreak(style.breakBefore) ? style.breakBefore : undefined, source)
   keepTogether(source, path, writer, snapshot)
-  const splittable = canSplitContainer(source, style, snapshot.styleOf)
+  const forcedInside = snapshot.hasForcedBreak(source)
+  const splittable = canSplitContainer(source, style, snapshot.styleOf, forcedInside)
 
-  if (splittable && !fitsAnEmptyPage(source, writer)) {
-    return childTasks(source, path, forcedBreak(style.breakAfter))
+  if (splittable && (forcedInside || !fitsAnEmptyPage(source, writer))) {
+    return childTasks(source, path, forcedBreak(style.breakAfter) ? style.breakAfter : undefined)
   }
 
   const clone = source.cloneNode(true) as LayoutElement
@@ -96,9 +104,16 @@ const placeElement = (
   }
 
   if (writer.hasBlockFootnote(source)) {
-    if (writer.items > 0) writer.nextPage()
-    const block = source.cloneNode(true) as LayoutElement
-    if (!writer.tryPlace(source, block, path)) {
+    // New pages can already contain pending footnotes. Keep advancing until
+    // the block and the start of its note fit, or reach a genuinely empty page.
+    while (writer.items > 0) {
+      writer.nextPage()
+      if (writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
+        if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
+        return
+      }
+    }
+    if (!writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
       writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path, "footnote-policy block")
     }
     if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
@@ -113,7 +128,9 @@ const placeElement = (
     }]
   }
 
-  if (!writer.hasLineFootnote(source) && writer.items > 0 && fitsAnEmptyPage(source, writer)) {
+  const splitText = source instanceof HTMLElement && canSplitText(source)
+  if ((!splitText || avoidBreak(style.breakInside)) && !writer.hasLineFootnote(source) &&
+    writer.items > 0 && fitsAnEmptyPage(source, writer)) {
     writer.nextPage()
     const fresh = source.cloneNode(true) as LayoutElement
     if (writer.tryPlace(source, fresh, path)) {
@@ -123,10 +140,10 @@ const placeElement = (
   }
 
   if (splittable) {
-    return childTasks(source, path, forcedBreak(style.breakAfter))
+    return childTasks(source, path, forcedBreak(style.breakAfter) ? style.breakAfter : undefined)
   }
 
-  if (source instanceof HTMLElement && canSplitText(source)) {
+  if (source instanceof HTMLElement && splitText) {
     return [{
       source,
       iterator: textPaginationSteps(source, writer, path, style),
