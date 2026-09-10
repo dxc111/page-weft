@@ -75,6 +75,8 @@ ${firstPageMargins ? `.h2p-page[data-page-number="1"] {
 .h2p-transform-slot, .h2p-scale-slot { width: 100% !important; position: relative !important; }
 .h2p-transform-slot > *, .h2p-scaler { transform-origin: top left !important; }
 .h2p-scaler { position: absolute !important; inset: 0 auto auto 0 !important; width: 100% !important; }
+/* Chromium otherwise fragments transformed tables again at their unscaled height. */
+@media print { .h2p-scaler table { display: inline-table !important; } }
 [data-h2p-anonymous-text] { display: inline !important; }
 [data-h2p-container-fragment] {
   height: auto !important; min-height: 0 !important; max-height: none !important;

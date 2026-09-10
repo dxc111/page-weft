@@ -1,17 +1,18 @@
-import { canSplitText, fragment, textMap } from "./text.js"
+import { cellFlow } from "./cell-flow.js"
+import { preferredBreak } from "./text.js"
 import type { PageWriter } from "./page-writer.js"
 
-/** Split an oversized text row using the same grapheme-preserving slices as ordinary paragraphs. */
+/** Split cell contents independently while preserving the row's columns. */
 export function* splitTableRow(
   table: HTMLTableElement, makeShell: (first: boolean) => HTMLTableElement,
   writer: PageWriter, path: ReadonlyArray<HTMLElement>
 ): Generator<void, boolean, void> {
   const initial = makeShell(true)
   const row = initial.tBodies[0]?.rows[0]
-  if (!row || ![...row.cells].every((cell) => canSplitText(cell) ||
-    (!cell.textContent?.trim() && !cell.querySelector("*")))) return false
+  if (!row) return false
   const cells = [...row.cells]
-  const maps = cells.map(textMap)
+  const flows = cells.map(cellFlow)
+  const maps = flows.map((flow) => flow.map)
   const offsets = cells.map(() => 0)
   let first = true
   while (maps.some((map, index) => offsets[index]! < map.boundaries.length - 1)) {
@@ -24,7 +25,7 @@ export function* splitTableRow(
     const ends = [...offsets]
     const replace = (index: number, end: number) => {
       const map = maps[index]!
-      const piece = fragment(cells[index]!, map, map.boundaries[offsets[index]!]!, map.boundaries[end]!)
+      const piece = flows[index]!.slice(map.boundaries[offsets[index]!]!, map.boundaries[end]!)
       if (!first && map.total === 0) piece.removeAttribute("id")
       rowClone.cells[index]!.replaceWith(piece)
     }
@@ -40,6 +41,9 @@ export function* splitTableRow(
         else high = middle - 1
         yield
       }
+      if (ends[index]! < maps[index]!.boundaries.length - 1) {
+        ends[index] = preferredBreak(maps[index]!, offsets[index]!, ends[index]!)
+      }
       replace(index, ends[index]!)
     }
     if (ends.every((end, index) => end === offsets[index]) || !trial.fits()) {
@@ -48,6 +52,11 @@ export function* splitTableRow(
       maps.forEach((map, index) => replace(index, map.boundaries.length - 1))
       writer.forcePlace(table, shell, path, "table cell remainder")
       return true
+    }
+    // Reserve the final caption/footer while splitting the last row, but emit it only once.
+    if (maps.some((map, index) => ends[index]! < map.boundaries.length - 1)) {
+      shell.querySelectorAll(":scope > [data-h2p-table-end]").forEach((node) => node.remove())
+      trial.refresh()
     }
     trial.commit()
     writer.recordDecision({ code: "TABLE_CELL_SPLIT", sourceRef: writer.refOf(table),
