@@ -406,6 +406,7 @@ export class PageWriter {
       })
     }
     await Promise.allSettled([...this.output.querySelectorAll<HTMLImageElement>("img")]
+      .filter((image) => image.getClientRects().length > 0)
       .map((image) => image.decode()))
     this.metrics.materializeMs += performance.now() - startedAt
   }
