@@ -218,10 +218,15 @@ export class PageWriter {
   }
 
   fitsFootnoteLayout() {
-    this.metrics.geometryReads += 2
-    const pageFits = this.pageContent.scrollHeight <= this.pageContent.clientHeight + 0.75
-    const areaFits = this.footnoteArea.scrollHeight <= this.footnoteArea.clientHeight + 0.75
-    return pageFits && areaFits
+    this.metrics.geometryReads += 3
+    const pageFits = this.pageContent.scrollHeight <= this.pageContent.clientHeight + 1
+    // Integer scroll/client dimensions can differ by one pixel for fractional
+    // line heights. Rejecting that rounding prevents even one grapheme fitting.
+    const areaFits = this.footnoteArea.scrollHeight <= this.footnoteArea.clientHeight + 1
+    // Flex can shrink the body underneath its text without growing the outer
+    // page. Footnote reservation must check that region as well as the page.
+    const bodyFits = this.content.scrollHeight <= this.content.clientHeight + 1
+    return pageFits && areaFits && bodyFits
   }
 
   hasBlockFootnote(source: LayoutElement) {
@@ -239,7 +244,7 @@ export class PageWriter {
   fitsCurrent(source: LayoutElement, node: LayoutElement) {
     const bodyFits = fitsPage(this.content, node, this.needsVisualScan(source), this.metrics)
     this.metrics.geometryReads += 1
-    return bodyFits && this.pageContent.scrollHeight <= this.pageContent.clientHeight + 0.75
+    return bodyFits && this.pageContent.scrollHeight <= this.pageContent.clientHeight + 1
   }
 
   tryPlace(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {

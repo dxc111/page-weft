@@ -1,14 +1,9 @@
 // TypeScript source; bundled for the browser runtime.
-type TextEntry = Readonly<{ node: Text; start: number; end: number }>
-type TextMap = Readonly<{
-  nodes: ReadonlyArray<TextEntry>
-  total: number
-  boundaries: ReadonlyArray<number>
-}>
+import { fragment, textMap } from "./text.js"
 
 export type FootnoteDisplay = "block" | "inline" | "compact"
 export type FootnotePolicy = "auto" | "line" | "block"
-export type FootnoteFlow = Readonly<{ body: HTMLElement; map: TextMap; atomic: boolean }>
+export type FootnoteFlow = Readonly<{ body: HTMLElement; map: ReturnType<typeof textMap>; atomic: boolean }>
 export type FootnoteRecord = Readonly<{
   id: string
   number: number
@@ -19,30 +14,6 @@ export type FootnoteRecord = Readonly<{
 }>
 export type FootnoteContinuation = { id: string; startIndex: number }
 type Fits = () => boolean
-
-const textMap = (root: HTMLElement): TextMap => {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-  const nodes: TextEntry[] = []
-  let total = 0
-  let node: Node | null
-  while ((node = walker.nextNode())) {
-    if (!(node instanceof Text)) continue
-    const start = total
-    total += node.data.length
-    nodes.push({ node, start, end: total })
-  }
-  const text = root.textContent ?? ""
-  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" })
-  const boundaries = [0, ...[...segmenter.segment(text)].map(({ index }) => index), text.length]
-    .filter((offset, index, values) => index === 0 || offset !== values[index - 1])
-  return { nodes, total, boundaries }
-}
-
-const positionAt = (map: TextMap, offset: number) => {
-  const entry = map.nodes.find(({ end }) => offset <= end) ?? map.nodes.at(-1)
-  if (!entry) return undefined
-  return { node: entry.node, offset: Math.max(0, Math.min(entry.node.data.length, offset - entry.start)) }
-}
 
 export const createFootnoteFlow = (body: HTMLElement): FootnoteFlow => {
   const map = textMap(body)
@@ -55,16 +26,7 @@ const bodySlice = (record: FootnoteRecord, startIndex: number, endIndex: number)
   if (startIndex === 0 && endIndex === map.boundaries.length - 1) {
     return body.cloneNode(true) as HTMLElement
   }
-  const from = positionAt(map, map.boundaries[startIndex]!)
-  const to = positionAt(map, map.boundaries[endIndex]!)
-  const shell = body.cloneNode(false) as HTMLElement
-  if (startIndex > 0) shell.removeAttribute("id")
-  if (!from || !to) return shell
-  const range = document.createRange()
-  range.setStart(from.node, from.offset)
-  range.setEnd(to.node, to.offset)
-  shell.append(range.cloneContents())
-  return shell
+  return fragment(body, map, map.boundaries[startIndex]!, map.boundaries[endIndex]!)
 }
 
 const itemFor = (record: FootnoteRecord, startIndex: number, endIndex: number) => {
@@ -209,6 +171,9 @@ export const placeFootnoteContinuations = ({
     }
     const result = fitRecord(record, current.startIndex, container, fits)
     if (!result.node) {
+      // A full continuation area is not an unsplittable footnote. Retry the
+      // remaining queue on the next page before invoking the empty-area fallback.
+      if (placed.length > 0) break
       container.append(itemFor(record, current.startIndex, record.flow.map.boundaries.length - 1))
       placed.push(current.id)
       remaining.shift()
