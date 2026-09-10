@@ -84,7 +84,7 @@ await pending // 抛出 RenderAbortedError；cause 保留取消原因
 
 ### 目录、页内导航与 PDF 书签
 
-在 `view.render()` 或 `renderPdf()` 的请求中设置 `toc: true`，即可从可见的 `h1`、`h2`、`h3` 自动生成多级目录。浏览器预览增加可折叠导航；Node/CLI 导出的 PDF 包含目录内链和同层级书签。默认关闭。
+在 `view.render()` 或 `renderPdf()` 的请求中设置 `toc: true`，即可从可见的 `h1`、`h2`、`h3` 自动生成多级正文目录。预览仅显示分页内容；Node/CLI 导出的 PDF 包含目录内链和同层级书签。默认关闭。
 
 需要自定义时，将 `toc` 改为选项对象：
 
@@ -123,12 +123,36 @@ const result = await view.render({
   minScale: 0.65
 })
 const snapshot = result.printDocument
-// 宿主直接打印 snapshot.html，之后调用 pageweft/node 的 completePdf(bytes, snapshot)。
+// 宿主直接打印 snapshot.html，之后调用 pageweft/pdf 的 completePdf(bytes, snapshot)。
 ```
 
 `pageTemplate` 在预览与 PDF 中使用同一份 DOM，可包含 Logo。模板位于页面上下边距内；超出边距报错，不依赖浏览器的原生 margin-box 支持。使用 CSS 自定义布局；`--pageweft-page-number-style` 支持罗马数字、中文等计数样式，`firstPage` 可覆盖封面模板。
 
 `printDocument` 在预览销毁后仍然有效，宿主无需重新分页。`completePdf()` 验证实际 PDF 页数、纸张尺寸并添加书签，不启动 Chrome。外部资源仍须由宿主保持可访问且版本稳定。完整 Electron 示例、资源基址与失败契约见 [Desktop 接入](docs/desktop-integration.md)。
+
+### 封面、前置页与正文编号
+
+```ts
+const result = await view.render({
+  source: '<section id="cover">书名</section><nav id="toc"></nav><main id="body"><h1>第一章</h1>正文</main>',
+  numbering: { style: "decimal", start: 1 },
+  sections: [
+    { from: "#cover", numbering: false, pageTemplate: { header: "", footer: "" } },
+    { from: "#toc", numbering: { style: "lower-roman", start: 1 } },
+    { from: "#body", numbering: { start: 1 } }
+  ],
+  toc: { container: "#toc" },
+  pageTemplate: { footer: '<span data-pageweft-page></span>' }
+})
+```
+
+每个 `from` 必须按文档顺序唯一匹配一个可见块元素，不能位于表格单元格内；该元素从新页开始。规则从这一页持续到下一节。`numbering: false` 不参与计数；隐藏模板只控制显示，仍参与编号。未指定节编号时继承上一节；指定对象时默认十进制、空前缀，省略 `start` 则继续上一编号。`prefix: "A-"` 可生成附录标签 `A-1`。格式支持 `decimal`、`lower-roman`、`upper-roman`、`cjk-ideographic`。
+
+页脚、目录及 PDF 阅读器共用逻辑标签；目录保留前缀，不包含模板外围的“第…页”或总页数。`report.pageLabels` 和 `printDocument.pageLabels` 提供物理页 `page`、节索引 `section`、逻辑数值 `number`、标签 `label`、节内物理序号 `sectionPage` 和节的实际页数 `sectionPages`；未编号页为 `number: null, label: ""`。书签和链接仍按物理页定位。
+
+模板占位符：`data-pageweft-page` 为逻辑标签，`data-pageweft-pages` 为文档物理总页数，`data-pageweft-physical-page` 为物理序号，`data-pageweft-section-page` / `data-pageweft-section-pages` 为节内序号 / 实际总页数。节模板覆盖全局模板；节的 `firstPage` 只覆盖该节第一页。省略 `numbering` 与 `sections` 保留原有 CSS 计数器行为；显式编号时使用上述文本标签。
+
+宿主打印后调用 `import { completePdf } from "pageweft/pdf"`，即可写入 PDF 页标签并验证物理页与书签；此入口不引入浏览器启动器。Node 的 `renderPdf()` 自动完成此步骤。
 
 需要严格输出时设置 `resourceMode: "error"`，坏图、加载失败的字体和未内联的外部样式表会阻止渲染。默认 `warn` 保持兼容。`oversizeMode: "error"` 禁止强制缩放或溢出；`minScale` 可限制默认 scale 模式的最低比例，低于下限报 `CONTENT_OVERSIZE`。未设置时保留原有缩放行为。
 
@@ -246,7 +270,7 @@ pnpm run test:docs
 
 ## 能力边界
 
-当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组及超高文本单元格、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页及相邻块 avoid、超高元素策略、多级目录、独立 PDF 书签、固定页眉页脚、打印快照和分页诊断。
+当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、超高富文本单元格和嵌套表格、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页及相邻块 avoid、超高元素策略、多级目录、独立 PDF 书签、固定页眉页脚、打印快照和分页诊断。
 
 flex/grid 内部分片、命名页面、随章节变化的页眉页脚（running content）、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整。复杂文档应使用实际 HTML、字体和资源验证分页结果；完整需求状态见[分页需求](docs/pagination-requirements.md)。
 
