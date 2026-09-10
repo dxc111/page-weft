@@ -42,9 +42,15 @@ view.destroy() // printDocument 仍然有效
 
 Electron 主进程示例（Electron 由宿主提供，不是 Pageweft 的依赖）：
 
+旧工具链若直接消费静态 ESM，可在 SDK 仓库运行以下命令生成自包含的 PDF 完成模块；它复用同一实现，不需要在 Desktop 复制书签或编号算法。普通 npm 接入直接导入 `pageweft/pdf` 即可。
+
+```sh
+pnpm exec esbuild src/pdf.ts --bundle --platform=node --format=esm --target=node20 --minify --outfile=dist/pageweft-pdf.esm.js
+```
+
 ```ts
 import { BrowserWindow } from "electron"
-import { completePdf, type PrintDocument } from "pageweft/node"
+import { completePdf, type PrintDocument } from "pageweft/pdf"
 
 async function printPreview(snapshot: PrintDocument): Promise<Uint8Array> {
   const win = new BrowserWindow({
@@ -73,13 +79,14 @@ async function printPreview(snapshot: PrintDocument): Promise<Uint8Array> {
 
 如果应用使用自定义资源协议或 session partition，请使用注册了相同协议、相同 partition 的打印窗口。浏览器与打印宿主必须使用相同字体和资源版本；`printDocument` 固定 HTML/CSS 与分页，不会打包外部资源字节。完全离线且需要长期保存时，由宿主提供 data URL 或稳定的本地资源。
 
-`completePdf()` 不启动浏览器，只验证实际 PDF 页数和纸张尺寸，再写入精确位置的书签。它不能通过页数判断所有像素是否一致；模板、字体与真实应用版本仍需集成验收。输入错误为 `INPUT_INVALID`，打印尺寸/页数不一致为 `RENDER_FAILED`，`phase` 为 `export`。
+`completePdf()` 不启动浏览器，验证实际 PDF 页数和纸张尺寸，再写入精确位置的书签与可选的 `pageLabels`。没有书签时也写入页标签。它不能通过页数判断所有像素是否一致；模板、字体与真实应用版本仍需集成验收。输入错误为 `INPUT_INVALID`，打印尺寸/页数不一致为 `RENDER_FAILED`，`phase` 为 `export`。
 
 ## 页眉页脚
 
 - `pageTemplate.header` / `footer` 是普通 HTML，位于 `@page` 预留的上下边距内；可放 Logo、文字和页码。
-- `[data-pageweft-page]`、`[data-pageweft-pages]` 分别显示物理页号和总页数。
-- 设置 `--pageweft-page-number-style: lower-roman`、`upper-roman` 或 `cjk-ideographic` 可改变显示格式；目录和书签仍使用物理页号。
+- `[data-pageweft-page]` 显示逻辑页标签，`[data-pageweft-pages]` 显示物理总页数；节的实际总页数使用 `[data-pageweft-section-pages]`。
+- 通过 `numbering` 和 `sections` 配置罗马、中文、起始值和前缀，目录、页脚与 PDF 页标签共用结果。分节起点强制另起一页；书签仍用物理页定位。完整契约见 [分节编号](../README.md#封面前置页与正文编号)。
+- 省略上述两个选项保留原有物理编号和 `--pageweft-page-number-style` CSS 行为；这种旧用法只改变页脚显示，不适用于需要逻辑页标签的文档。
 - 封面使用 `pageTemplate.firstPage: { header: "", footer: "" }` 隐藏装饰；未提供的首页面字段继承普通模板。
 - 模板图片加载失败会报 `RESOURCE_FAILED`；超出预留边距会报 `CONTENT_OVERSIZE`。
 - 模板会移除脚本、事件属性和普通 HTML ID，并标记为装饰内容。SVG ID 及其片段/URL 引用会按页隔离；模板样式请使用 class/数据属性，不依赖 ID 选择器。内容高度固定在页边距中，不会自动挤压正文。

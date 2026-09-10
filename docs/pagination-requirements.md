@@ -9,7 +9,7 @@
 | 优先级 | 需求 | 当前实现与验收入口 |
 | --- | --- | --- |
 | 接入必需 | 同一排版结果预览、打印，宿主无需另启系统 Chrome | `printDocument` + `completePdf()`；验证销毁视图后仍能打印、页数和纸型匹配、书签位置 |
-| 接入必需 | Logo/文字页眉、格式化页号/总页数、封面覆盖 | `pageTemplate` DOM 模板；独立于原生 margin boxes，资源/高度失败明确报错 |
+| 接入必需 | Logo/文字页眉、格式化页号/总页数、封面覆盖 | `pageTemplate` DOM 模板；`numbering`/`sections` 支持起始值、前置罗马、正文重启及显示/计数分离；独立于原生 margin boxes，资源/高度失败明确报错 |
 | 接入必需 | 标题与相邻内容保持同页 | before/after avoid 整组试排；forced break 优先，超页整组有降级 decision |
 | 接入必需 | 不插入目录页也生成书签；保留项目元数据层级 | 独立 `outline`，selector/titleAttribute/levelAttribute，与可见目录分别配置 |
 | 内容保真 | Canvas、普通表单当前值、完整文档上下文 | 共享渲染快照；Canvas 转 PNG；class/style/lang/dir 跨 TOC 重排保留 |
@@ -74,7 +74,7 @@
 | P0-06 | `break-before/after/inside: avoid/avoid-page` 与“装不下时降级”规则。[Break 3](https://www.w3.org/TR/css-break-3/#unforced-breaks) | 标题+首段 keep-with-next、短卡片 avoid、超一页 avoid；不死循环且降级有 reason | **部**：仅 `break-inside` 阻止容器递归；before/after avoid 未实现 |
 | P0-07 | 按浏览器行盒寻找文本断点，遵守 `orphans`/`widows`、grapheme、`<wbr>`、NBSP 与 inline tree。[Break 3](https://www.w3.org/TR/css-break-3/#widows-orphans) | 中英混排、emoji ZWJ、链接/强调跨页；每页行数满足 3/3 且复制文本不损坏 | **部**：已用 `Intl.Segmenter`、Range 行盒、孤寡行约束和可恢复二分保留 inline tree；缺 emoji/`<wbr>`/NBSP 专项 PDF 断言 |
 | P0-08 | 单页放不下的不可拆对象必须有 move/scale/overflow/error 策略和下限，不可无限分页。[Break 3](https://www.w3.org/TR/css-break-3/#breaking-rules) | 400mm 图、超长 `pre`、不可拆卡片；每种策略输出稳定、缩放比和节点定位 | **部**：scale/overflow 与 warning 已有；无最小比例/错误模式 |
-| P0-09 | 表格按行/row group 分页；thead/tfoot 及 [`repeat-on-break`](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-repeated-headers-and-footers) 按声明重复，非重复汇总行只随终片 | 100 行、多 tbody、caption/colgroup、重复/非重复 thead/tfoot；列宽/边框稳定，无丢行重行 | **部**：按 tbody/rowspan 行组原位试排，thead 每片重复、tfoot 仅终片并延续列宽；未实现声明式 `repeat-on-break` 与复杂网格逐格断言 |
+| P0-09 | 表格按行/row group 分页；thead/tfoot 及 [`repeat-on-break`](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-repeated-headers-and-footers) 按声明重复，非重复汇总行只随终片 | 100 行、多 tbody、caption/colgroup、重复/非重复 thead/tfoot；列宽/边框稳定，无丢行重行 | **部**：已验 rowspan/colspan 网格、超长文本/列表/代码单元格、嵌套表格行分页与图片比例；thead 重复，超高表头转正文并警告，tfoot/底部 caption 保留在终片。嵌套内层超高行仍走 oversize 策略，未实现声明式 `repeat-on-break` |
 | P0-10 | rowspan/colspan 建逻辑网格；跨页 rowspan 要么整组移动，要么生成正确 continuation；超高 cell 可内部拆分 | 2×/24× rowspan 混合 colspan，跨 3 页；每格内容/边界与逻辑列一致，[P 上游问题](https://github.com/pagedjs/pagedjs/issues/188)不复现 | **部**：把 rowspan 覆盖行绑定为不可拆组；无 cell 内拆分/复杂嵌套 |
 | P0-11 | IMG/picture/SVG 按 intrinsic ratio、object-fit 和加载状态布局；不得把 SVG 栅格化。[V CSS Images/SVG](https://docs.vivliostyle.org/en/reference/supported-css-features/#scalable-vector-graphics-svg-2) | data URL、坏图、迟到图、viewBox SVG、跨页 figure；PDF 放大仍为矢量 | **部**：IMG/SVG 原子、等 image.decode；picture/坏图/矢量未专项验收 |
 | P0-12 | 溢出检测同时覆盖 layout 与 visual bounds，二维 transform 后仍正确；依据 [CSS Transforms](https://www.w3.org/TR/css-transforms-1/) | scale/translate/rotate 后触碰四边；不裁切、不误多页，诊断报告视觉矩形 | **部**：扫描后代 rect，覆盖 scale/translate；rotate/3D/跨页容器未保证 |
@@ -90,10 +90,10 @@
 |---|---|---|---|
 | P1-01 | `:first/:left/:right/:blank`、named pages 和 `page` 属性，页面状态按 [Page 3](https://www.w3.org/TR/css-page-3/#using-named-pages)传播 | 封面、章首、横向表、故意 blank；每类尺寸/边距/背景正确 | **部**：支持 `:first` 覆盖页边距，并已验证首页全出血、后续页边距及 margin boxes；其他伪类、named pages、可变尺寸和 page 属性未完成 |
 | P1-02 | 16 个 margin boxes 参与尺寸计算，支持 content、边框背景、对齐、溢出；见 [Page 3 margin boxes](https://www.w3.org/TR/css-page-3/#margin-boxes) | 四边各放长短内容、页码和图标；正文不得与 margin box 重叠 | **部**：把标准 margin boxes 交给 Chrome 131+ 原生打印实现，已对 top/bottom 做 3 页文本和图像验收；16 区、溢出与伪类组合矩阵未完成 |
-| P1-03 | page/pages、自定义 counter、`@counter-style` 与生成内容在 fragment、blank、named page 间 reset/set/increment 正确。[Page counters](https://www.w3.org/TR/css-page-3/#page-based-counters) | 罗马前言+阿拉伯正文+附录重置，`::before`/`attr()` 生成编号；TOC 与 margin box 一致 | **部**：原生 margin box 的 `page/pages` 已验证 1/3～3/3；自定义 counter、reset/set、blank/named page 尚未验收 |
+| P1-03 | page/pages、自定义 counter、`@counter-style` 与生成内容在 fragment、blank、named page 间 reset/set/increment 正确。[Page counters](https://www.w3.org/TR/css-page-3/#page-based-counters) | 罗马前言+阿拉伯正文+附录重置，`::before`/`attr()` 生成编号；TOC 与 margin box 一致 | **部**：原生 margin box 的 `page/pages` 已验证 1/3～3/3；显式 `numbering`/`sections` 统一 DOM 模板、TOC 和 PDF 逻辑页标签，覆盖罗马/中文/前缀/重启/不编号；通用 CSS counter/reset/set、blank/named page 组合尚未验收 |
 | P1-04 | named strings/running elements 支持 first/start/last/first-except，并在重排后稳定。[GCPM](https://www.w3.org/TR/css-gcpm-3/#running-headers-and-footers) | 章节标题跨页、章首页空页眉、左右页不同；长标题可控截断 | **无** |
-| P1-05 | target-counter(s)/target-text 建立目标索引和收敛重排，`leader()` 生成目录引导线，检测页码位数引发的振荡。[GCPM cross refs](https://www.w3.org/TR/css-gcpm-3/#cross-references) | 多级 TOC 的点线+目标标题+页码，“第 9/10 页”宽度变化；最多 N 轮收敛，否则诊断 | **部**：`toc` 自动/作者目录、目标索引、点线样式、共享预算和有界重排已实现；覆盖 9/10、99/100 及数字变宽引发 4 轮收敛；仅物理页号，不支持通用 CSS target 函数与 leader() |
-| P1-06 | 内外链、内部锚点、TOC 与 PDF outline 分开建模；书签属性见 [GCPM bookmarks](https://www.w3.org/TR/css-gcpm-3/#bookmarks) | 点击 30 个跨页锚点、重复标题、中文书签；目标页和 outline 层级正确 | **部**：TOC 共享树驱动浏览器导航、PDF 内链及 outline；已验重复标题、中文 ID/书签、作者层级、Node/CLI 物理页目标；未覆盖全部 GCPM bookmark 属性和阅读器组合 |
+| P1-05 | target-counter(s)/target-text 建立目标索引和收敛重排，`leader()` 生成目录引导线，检测页码位数引发的振荡。[GCPM cross refs](https://www.w3.org/TR/css-gcpm-3/#cross-references) | 多级 TOC 的点线+目标标题+页码，“第 9/10 页”宽度变化；最多 N 轮收敛，否则诊断 | **部**：`toc` 自动/作者目录、目标索引、点线样式、共享预算和有界重排已实现；覆盖 9/10、99/100 及数字变宽引发 4 轮收敛；新增逻辑标签及多页罗马目录收敛；不支持通用 CSS target 函数与 leader() |
+| P1-06 | 内外链、内部锚点、TOC 与 PDF outline 分开建模；书签属性见 [GCPM bookmarks](https://www.w3.org/TR/css-gcpm-3/#bookmarks) | 点击 30 个跨页锚点、重复标题、中文书签；目标页和 outline 层级正确 | **部**：TOC 共享树驱动文内链接、PDF 内链及 outline；已验重复标题、中文 ID/书签、作者层级、Node/CLI/Electron 物理页目标；PDF PageLabels 与逻辑页脚一致，含无 outline 的文档；未覆盖全部 GCPM bookmark 属性和阅读器组合 |
 | P1-07 | `position:fixed`、普通 float 与 absolute/out-of-flow 定义分页归属和重复规则 | fixed 水印/页眉、左右 float、absolute 注释跨页；不遮正文、不重复 ID | **无**：普通 float/fixed 仅由 clone/browser 偶然呈现 |
 | P1-08 | root/non-root multicol 建两级 fragmentainer，处理 column-fill/span 与 page/column break。[V multicol 限制](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-multi-column-layout-1) | 两栏文章跨 3 页，栏中 footnote/表格/column-span；阅读顺序正确 | **无** |
 | P1-09 | flex/grid 至少“原子保真”：若单页可容纳必须保持浏览器结果；超页要明确 move/scale/error，不能静默拆坏 | flex wrap、grid span/auto-placement、嵌套文本；截图与 Chrome 基线一致 | **部**：作为原子块；只有统一 oversize 策略和间接 smoke |
@@ -115,7 +115,7 @@
 | P2-07 | PDF tagged/outline/附件/PDF-A/UA 属于导出层，但分页器必须提供语义与页目标映射；CDP 提供实验性 [tagged/outline](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-printToPDF) | PAC/veraPDF + 阅读器验证 heading/list/table/link、书签和语言；失败不可宣称合规 | **部**：启用 toc 时由导出层写入 PDF outline，目标取最终分页 ID；tagged、附件、PDF-A/UA 与 PAC/veraPDF 尚未验收 |
 | P2-08 | 真正增量布局：从最早受影响 break token 继续，缓存必须包含 counter/string/float/table/font 状态；公开 API 对照 [V pagination progress](https://docs.vivliostyle.org/en/reference/api/) | 修改第 250/500 页一字；前 249 页节点/哈希复用，结果与全量排版一致 | **无** |
 | P2-09 | 支持单/多 HTML、Web Publication 与 EPUB 输入，统一解析 manifest/TOC、资源基址、spine 顺序和 LTR/RTL page progression；对标 [V Viewer 文档类型](https://docs.vivliostyle.org/en/viewer/vivliostyle-viewer/) | 三章多 HTML、WebPub manifest、含竖排章节的 EPUB；跨文档链接/计数/命名页连续且资源可复现 | **无**：当前只接收单段 HTML/CSS 字符串 |
-| P2-10 | 提供分页 DOM Viewer：单页/对页/自动对页、缩放、页内导航、TOC、全量/快速预览模式；对标 [V CoreViewer API](https://docs.vivliostyle.org/en/reference/api/) 与 [Paged Previewer](https://github.com/pagedjs/pagedjs#npm-module) | 500 页文档首屏可交互，切换 spread/zoom/TOC；精确导出前强制完成全量分页 | **部**：PaginatedView 独立输出分页 DOM，toc 可折叠导航支持目标跳转；spread/zoom、虚拟化和快速模式未实现 |
+| P2-10 | 提供分页 DOM Viewer：单页/对页/自动对页、缩放、页内导航、TOC、全量/快速预览模式；对标 [V CoreViewer API](https://docs.vivliostyle.org/en/reference/api/) 与 [Paged Previewer](https://github.com/pagedjs/pagedjs#npm-module) | 500 页文档首屏可交互，切换 spread/zoom/TOC；精确导出前强制完成全量分页 | **部**：PaginatedView 独立输出分页 DOM，正文目录支持目标跳转；spread/zoom、虚拟化和快速模式未实现 |
 
 ## 6. 执行编排与分页热路径边界
 

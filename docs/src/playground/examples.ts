@@ -45,6 +45,30 @@ export const playgroundExamples: ReadonlyArray<PlaygroundExample> = [
     request: { source: article, css, marginMm: 22 }
   },
   {
+    id: "numbering", title: "调研报告的分节页码", summary: "封面不编号 · 目录罗马数字 · 正文从 1 开始",
+    description: "封面、目录、正文与附录独立编号；目录跟随目标页标签，附录显示 A-1。接入代码包含完整分节配置。",
+    request: {
+      source: `<section id="report-cover"><h1 data-pageweft-toc-exclude>城市阅读空间调研</h1><p>演示报告 · 2026</p></section>
+<nav id="report-toc"></nav>
+<section id="report-body"><h1 id="scope">调研范围</h1><p>本报告使用合成数据，展示封面、目录与正文的编号关系。封面保留在 PDF 中，但不参与页码计数。</p><p>正文和目录采用同一个页标签；隐藏某页页脚不会改变后续页码。</p></section>
+<section class="chapter"><h1 id="findings">观察结果</h1><p>社区阅读空间兼具借阅、自习和交流功能。目录中本章显示为 2，PDF 阅读器中的页标签也为 2。</p></section>
+<section id="report-appendix"><h1 id="appendix">附录：记录表</h1><table><thead><tr><th>场所</th><th>记录内容</th></tr></thead><tbody><tr><td>社区书屋</td><td>座位、光照、无障碍通道</td></tr><tr><td>街角书店</td><td>活动安排、阅读区域</td></tr></tbody></table></section>`,
+      css: `${css}
+#report-cover { text-align: center; padding-top: 90px; }
+.chapter { break-before: page; }
+[data-pageweft-footer] { justify-content: center; color: #687b77; }`,
+      format: "A5", marginMm: 20, toc: { container: "#report-toc" },
+      numbering: { start: 1 },
+      sections: [
+        { from: "#report-cover", numbering: false, pageTemplate: { footer: "" } },
+        { from: "#report-toc", numbering: { style: "lower-roman", start: 1 } },
+        { from: "#report-body", numbering: { start: 1 } },
+        { from: "#report-appendix", numbering: { start: 1, prefix: "A-" } }
+      ],
+      pageTemplate: { footer: '<span data-pageweft-page></span>' }
+    }
+  },
+  {
     id: "toc", title: "爱丽丝梦游仙境", summary: "英文书籍 · 封面与目录",
     description: "英文原作前三章节选，包含封面、可点击目录与章节导航。",
     request: { source: book, css: `${css}

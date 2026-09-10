@@ -24,6 +24,22 @@ describe("published developer documentation", () => {
   })
   after(async () => { await browser?.close(); await site?.close() })
 
+  it("exposes a runnable front-matter numbering example with matching TOC labels", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.goto(site.url)
+      await completed(page)
+      await page.select('[data-example]', 'numbering')
+      await completed(page)
+      const frame = page.frames().find((item) => item !== page.mainFrame())!
+      assert.deepEqual(await frame.$$eval('.h2p-output > .h2p-page', (pages) => pages.map(p => (p as HTMLElement).dataset.pageweftPageLabel)), ["", "i", "1", "2", "A-1"])
+      assert.deepEqual(await frame.$$eval('.h2p-output [data-pageweft-page-number]', (slots) => slots.map(s => s.textContent)), ["1", "2", "A-1"])
+      const code = await page.$eval('[data-code]', (node) => (node as HTMLTextAreaElement).value)
+      assert.match(code, /sections/)
+      assert.match(code, /lower-roman/)
+    } finally { await page.close() }
+  })
+
   it("opens the playground first and gives narrow screens a working page reader", async () => {
     const page = await browser.newPage()
     try {
