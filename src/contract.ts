@@ -1,6 +1,7 @@
 import { Effect, Either, ParseResult, Schema } from "effect"
 import { PageweftError } from "./errors.js"
 import { oversizeModes, paperFormats } from "./render-model.js"
+import { NumberingSchema, PageSectionSchema, PageTemplateSchema } from "./page-numbering.js"
 export { exampleRequest, paginationCapabilities } from "./studio-data.js"
 
 const Html = Schema.String.pipe(Schema.minLength(1, { message: () => "HTML 不能为空" }))
@@ -20,10 +21,6 @@ const TocOptionsSchema = Schema.Struct({
   container: Schema.optionalWith(Schema.String.pipe(Schema.minLength(1)), { exact: true }),
   maxPasses: Schema.optionalWith(Schema.Number.pipe(Schema.int(), Schema.between(1, 20)), { exact: true })
 })
-const templateFields = {
-  header: Schema.optionalWith(Schema.String, { exact: true }),
-  footer: Schema.optionalWith(Schema.String, { exact: true })
-}
 
 export const RenderRequestSchema = Schema.Struct({
   html: Html,
@@ -37,10 +34,9 @@ export const RenderRequestSchema = Schema.Struct({
   resourceMode: Schema.optionalWith(Schema.Literal("warn", "error"), { exact: true }),
   toc: Schema.optionalWith(Schema.Union(Schema.Boolean, TocOptionsSchema), { exact: true }),
   outline: Schema.optionalWith(Schema.Union(Schema.Boolean, Schema.Struct(outlineFields)), { exact: true }),
-  pageTemplate: Schema.optionalWith(Schema.Struct({
-    ...templateFields,
-    firstPage: Schema.optionalWith(Schema.Struct(templateFields), { exact: true })
-  }), { exact: true })
+  pageTemplate: Schema.optionalWith(PageTemplateSchema, { exact: true }),
+  numbering: Schema.optionalWith(NumberingSchema, { exact: true }),
+  sections: Schema.optionalWith(Schema.Array(PageSectionSchema), { exact: true })
 })
 
 export type RenderRequest = typeof RenderRequestSchema.Type

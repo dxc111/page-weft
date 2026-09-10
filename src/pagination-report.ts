@@ -1,6 +1,7 @@
 import { Either, Schema } from "effect"
 import { PageweftError } from "./errors.js"
 import type { TocEntry } from "./toc.js"
+import { PageLabelSchema } from "./page-numbering.js"
 
 const number = Schema.Number.pipe(Schema.finite())
 const count = number.pipe(Schema.int(), Schema.nonNegative())
@@ -65,7 +66,8 @@ const diagnostics = Schema.Struct({
 const report = Schema.Struct({
   pageCount: count, warnings: Schema.Array(Schema.String), diagnostics,
   toc: Schema.optional(Schema.Struct({ entries: Schema.Array(tocEntrySchema), passes: count })),
-  outline: Schema.optional(Schema.Array(tocEntrySchema))
+  outline: Schema.optional(Schema.Array(tocEntrySchema)),
+  pageLabels: Schema.optional(Schema.Array(PageLabelSchema))
 })
 export type PaginationReport = typeof report.Type
 export type PaginationDiagnostics = typeof diagnostics.Type

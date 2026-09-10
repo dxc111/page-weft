@@ -14,7 +14,8 @@ export default defineConfig([
   {
     entry: {
       node: "src/node.ts",
-      cli: "src/cli.ts"
+      cli: "src/cli.ts",
+      pdf: "src/pdf.ts"
     },
     format: ["esm"],
     platform: "node",

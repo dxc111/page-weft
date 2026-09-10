@@ -18,6 +18,7 @@ describe("published package interface", () => {
     assert.ok(manifest.exports?.["."], "missing root library export")
     assert.ok(manifest.exports?.["./browser"], "missing explicit browser export")
     assert.ok(manifest.exports?.["./node"], "missing Node library export")
+    assert.ok(manifest.exports?.["./pdf"], "missing standalone PDF completion export")
     assert.deepEqual(manifest.files, ["dist", "README.md", "LICENSE"])
   })
 })
