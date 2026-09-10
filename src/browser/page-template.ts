@@ -31,7 +31,7 @@ const scopeTemplateIds = (area: HTMLElement, prefix: string) => {
 
 /** Templates are ordinary HTML in the reserved page margins, shared by preview and print. */
 export const applyPageTemplate = async (request: RenderRequest, report: PaginationReport) => {
-  if (!request.pageTemplate) return
+  if (!request.pageTemplate && !request.sections?.some(section => section.pageTemplate)) return
   const { width, height, margins, firstPageMargins } = report.diagnostics.pageGeometry
   const style = document.createElement("style")
   style.dataset.pageweftTemplate = ""
@@ -52,15 +52,19 @@ ${firstPageMargins ? `.h2p-page[data-page-number="1"] { padding:${firstPageMargi
   display:flex; align-items:center; font-size:10pt; line-height:1.3; }
 :where([data-pageweft-page])::after { content:counter(pageweft-page, var(--pageweft-page-number-style, decimal)); }
 :where([data-pageweft-pages])::after { content:counter(pageweft-pages, var(--pageweft-page-number-style, decimal)); }
+[data-pageweft-resolved-number]::after { content:none !important; }
 `
   document.head.append(style)
   for (const page of document.querySelectorAll<HTMLElement>(".h2p-output > .h2p-page")) {
     const number = Number(page.dataset.pageNumber)
+    const label = report.pageLabels?.[number - 1]
+    const sectionTemplate = label && label.section > 0 ? request.sections?.[label.section - 1]?.pageTemplate : undefined
+    const template = { ...request.pageTemplate,
+      ...(number === 1 ? request.pageTemplate?.firstPage : {}),
+      ...sectionTemplate, ...(label?.sectionPage === 1 ? sectionTemplate?.firstPage : {}) }
     const margin = number === 1 ? firstPageMargins ?? margins : margins
     for (const position of ["header", "footer"] as const) {
-      const html = number === 1
-        ? request.pageTemplate.firstPage?.[position] ?? request.pageTemplate[position]
-        : request.pageTemplate[position]
+      const html = template[position]
       if (!html) continue
       const area = document.createElement("div")
       // The page's style containment isolates counters reset on the page itself.
@@ -68,6 +72,18 @@ ${firstPageMargins ? `.h2p-page[data-page-number="1"] { padding:${firstPageMargi
       area.setAttribute(`data-pageweft-${position}`, "")
       area.innerHTML = html
       sanitizeSnapshot(area)
+      const slots: Record<string, string | undefined> = {
+        "page": label?.label, "pages": label ? String(report.pageCount) : undefined,
+        "physical-page": String(number), "section-page": label ? String(label.sectionPage) : undefined,
+        "section-pages": label ? String(label.sectionPages) : undefined
+      }
+      for (const [slot, value] of Object.entries(slots)) {
+        if (value === undefined) continue
+        area.querySelectorAll(`[data-pageweft-${slot}]`).forEach(node => {
+          node.textContent = value
+          node.setAttribute("data-pageweft-resolved-number", "")
+        })
+      }
       // Repeated furniture is decorative; keep target IDs unique in the document body.
       area.setAttribute("aria-hidden", "true")
       scopeTemplateIds(area, `pageweft-${position}-${number}`)
@@ -80,6 +96,7 @@ ${firstPageMargins ? `.h2p-page[data-page-number="1"] { padding:${firstPageMargi
   }
   const areas = [...document.querySelectorAll<HTMLElement>("[data-pageweft-header], [data-pageweft-footer]")]
   const images = areas.flatMap((area) => [...area.querySelectorAll<HTMLImageElement>("img")])
+    .filter((image) => image.getClientRects().length > 0)
   images.forEach((image) => { image.loading = "eager" })
   const loaded = await Promise.allSettled(images.map((image) => image.decode()))
   await document.fonts.ready

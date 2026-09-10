@@ -1,4 +1,5 @@
 import type { RenderRequest } from "../../contract.js"
+import type { PageLabel } from "../../page-numbering.js"
 import { flattenToc, TocError, type TocEntry } from "../../toc.js"
 import { createExtensionHost } from "./extensions.js"
 import { paginate as paginateOnce, type PaginationDependencies, type PaginationReport } from "./paginator.js"
@@ -18,12 +19,12 @@ const locateTargets = (entries: ReadonlyArray<TocEntry>): Map<string, number> =>
   return targets
 }
 
-const resolveEntries = (entries: ReadonlyArray<TocEntry>, targets: ReadonlyMap<string, number>): TocEntry[] =>
+const resolveEntries = (entries: ReadonlyArray<TocEntry>, targets: ReadonlyMap<string, number>, labels?: ReadonlyArray<PageLabel>): TocEntry[] =>
   entries.map((item) => ({
     ...item,
     page: targets.get(item.id)!,
-    pageLabel: String(targets.get(item.id)!),
-    children: resolveEntries(item.children, targets)
+    pageLabel: labels?.[targets.get(item.id)! - 1]?.label ?? String(targets.get(item.id)!),
+    children: resolveEntries(item.children, targets, labels)
   }))
 
 export const paginate = async (
@@ -37,7 +38,7 @@ export const paginate = async (
       dependencies.prepareSource?.(source, css)
       entries = prepareToc(source, request.outline === true ? {} : request.outline || {}, false)
     } })
-    return { ...report, outline: resolveEntries(entries, locateTargets(entries)) }
+    return { ...report, outline: resolveEntries(entries, locateTargets(entries), report.pageLabels) }
   }
   const options = request.toc === true ? {} : request.toc
   const maxPasses = options.maxPasses ?? 8
@@ -57,6 +58,7 @@ export const paginate = async (
   let entries: ReadonlyArray<TocEntry> | undefined
   let outline: ReadonlyArray<TocEntry> | undefined
   let targets = new Map<string, number>()
+  let labels: ReadonlyArray<PageLabel> | undefined
   let previousSignature: string | undefined
   const seen = new Set<string>()
   let operations = 0
@@ -87,7 +89,7 @@ export const paginate = async (
           root.append(body)
           html = root.outerHTML
         }
-        fillTocPages(source, targets)
+        fillTocPages(source, targets, labels)
         checkBudget()
       }
     })
@@ -95,12 +97,13 @@ export const paginate = async (
     operations += metrics.operations
     checkBudget()
     targets = locateTargets(entries!)
-    const signature = JSON.stringify([report.pageCount, [...targets]])
+    labels = report.pageLabels
+    const signature = JSON.stringify([report.pageCount, [...targets], labels])
     if (!entries!.length || signature === previousSignature) {
       const result: PaginationReport = {
         ...report,
-        toc: { entries: resolveEntries(entries!, targets), passes: pass },
-        ...(outline ? { outline: resolveEntries(outline, locateTargets(outline)) } : {}),
+        toc: { entries: resolveEntries(entries!, targets, labels), passes: pass },
+        ...(outline ? { outline: resolveEntries(outline, locateTargets(outline), labels) } : {}),
         warnings: [...report.warnings, ...observerWarnings],
         diagnostics: { ...report.diagnostics, performance: {
           ...report.diagnostics.performance,
