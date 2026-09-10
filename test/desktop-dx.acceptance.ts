@@ -75,6 +75,27 @@ describe("desktop document contract", () => {
     assert.deepEqual(result, [["2", "2"], ["2", "2"], ["1", "2"]])
   })
 
+  it("honors nested forced breaks even when the whole wrapper fits one page", async () => {
+    const locations = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView } = await import(entry) as typeof import("../src/index.js")
+      const view = new PaginatedView(document.querySelector("#preview")!)
+      try {
+        const results = []
+        for (const inside of ["auto", "avoid"]) {
+          const result = await view.render({
+            source: '<div><article><p id="first">First</p><p id="second">Second</p></article></div>',
+            css: `article{break-inside:${inside}} #second{break-before:right}`, outline: false,
+          })
+          results.push(["first", "second"].map(id => result.frame.contentDocument!
+            .getElementById(id)!.closest<HTMLElement>(".h2p-page")!.dataset.pageNumber))
+        }
+        return results
+      } finally { view.destroy() }
+    })
+    assert.deepEqual(locations, [["1", "3"], ["1", "3"]])
+  })
+
   it("prints the frozen preview after disposal with logo, page numbers and independent project bookmarks", async () => {
     const snapshot = await page.evaluate(async () => {
       const entry = "/browser.js"

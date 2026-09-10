@@ -22,8 +22,11 @@ type ElementStyle = Readonly<{
 export type Snapshot = Readonly<{
   styleOf: (element: LayoutElement) => ElementStyle
   needsVisualScan: (element: LayoutElement) => boolean
+  hasForcedBreak: (element: LayoutElement) => boolean
   refOf: (element: LayoutElement) => string
 }>
+
+export const forcedBreak = (value: string) => ["always", "page", "left", "right", "recto", "verso"].includes(value)
 
 export const hasBlockChildren = (element: HTMLElement, styleOf: Snapshot["styleOf"]) =>
   [...element.children].some((child) => {
@@ -35,6 +38,7 @@ export const hasBlockChildren = (element: HTMLElement, styleOf: Snapshot["styleO
 const indexSnapshot = (source: HTMLElement): Snapshot => {
   const styles = new WeakMap<LayoutElement, ElementStyle>()
   const visual = new WeakMap<LayoutElement, boolean>()
+  const forced = new WeakSet<LayoutElement>()
   const refs = new WeakMap<LayoutElement, string>()
   let nextRef = 1
   const visit = (element: LayoutElement): boolean => {
@@ -54,7 +58,12 @@ const indexSnapshot = (source: HTMLElement): Snapshot => {
     let needsScan = style.transform !== "none"
     if (needsScan) element.dataset.h2pVisual = ""
     for (const child of element.children) {
-      if (isLayoutElement(child)) needsScan = visit(child) || needsScan
+      if (isLayoutElement(child)) {
+        needsScan = visit(child) || needsScan
+        const childStyle = styles.get(child)!
+        if (childStyle.display !== "none" && (forced.has(child) ||
+          forcedBreak(childStyle.breakBefore) || forcedBreak(childStyle.breakAfter))) forced.add(element)
+      }
     }
     visual.set(element, needsScan)
     return needsScan
@@ -63,6 +72,7 @@ const indexSnapshot = (source: HTMLElement): Snapshot => {
   return {
     styleOf: (element) => styles.get(element) ?? getComputedStyle(element),
     needsVisualScan: (element) => visual.get(element) ?? true,
+    hasForcedBreak: (element) => forced.has(element),
     refOf: (element) => refs.get(element) ?? "source-unknown"
   }
 }
