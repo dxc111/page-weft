@@ -100,29 +100,21 @@ export const scaleInto = (
   target.append(slot)
 
   const area = pageContent.getBoundingClientRect()
-  metrics.geometryReads += 1
+  const origin = slot.getBoundingClientRect()
+  metrics.geometryReads += 2
+  // Keep percentage descendants in one stable containing block. CSS zoom
+  // changes their layout width, and older Chromium reports unzoomed bounds.
+  scaler.style.setProperty("width", `${origin.width}px`, "important")
+  scaler.style.display = "flow-root"
   const bounds = visualBounds(scaler, true, metrics)
   metrics.geometryReads += 2
   const layoutWidth = Math.max(bounds.width, scaler.scrollWidth)
   const layoutHeight = Math.max(bounds.height, scaler.scrollHeight)
-  const widthRatio = layoutWidth > 0 ? area.width / layoutWidth : 1
-  const heightRatio = layoutHeight > 0 ? area.height / layoutHeight : 1
-  let ratio = Math.min(1, widthRatio, heightRatio)
-  let scaledBounds = bounds
-  for (let iteration = 0; iteration < 4; iteration += 1) {
-    scaler.style.setProperty("zoom", String(ratio))
-    scaledBounds = visualBounds(scaler, true, metrics)
-    const correction = Math.min(
-      1,
-      scaledBounds.width > 0 ? area.width / scaledBounds.width : 1,
-      scaledBounds.height > 0 ? area.height / scaledBounds.height : 1
-    )
-    if (correction >= 1) break
-    ratio *= correction * 0.999
-  }
-  scaler.style.setProperty("zoom", String(ratio))
-  scaledBounds = visualBounds(scaler, true, metrics)
-  slot.style.height = `${Math.ceil(Math.min(area.height, scaledBounds.height))}px`
+  const widthRatio = layoutWidth > 0 ? Math.max(0, area.right - origin.left) / layoutWidth : 1
+  const heightRatio = layoutHeight > 0 ? Math.max(0, area.bottom - origin.top) / layoutHeight : 1
+  const ratio = Math.min(1, widthRatio, heightRatio)
+  scaler.style.transform = `scale(${ratio})`
+  slot.style.height = `${layoutHeight * ratio}px`
   slot.dataset.h2pScale = ratio.toFixed(4)
   return ratio
 }

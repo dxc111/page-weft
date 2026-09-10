@@ -152,8 +152,28 @@ export const prepareLayoutSource = async (
   preserveAnonymousText(source)
   await document.fonts.ready
   const images = [...source.querySelectorAll<HTMLImageElement>("img")]
+    .filter((image) => image.getClientRects().length > 0)
   for (const image of images) image.loading = "eager"
   const imageResults = await Promise.allSettled(images.map((image) => image.decode()))
+  // Clones and serialized pages can reload images; reserve their size before measuring.
+  for (const image of images) {
+    if (!image.naturalWidth || !image.naturalHeight) continue
+    const before = getComputedStyle(image)
+    const { width, height, aspectRatio } = before
+    if (aspectRatio === "auto") {
+      image.style.aspectRatio = `auto ${image.naturalWidth} / ${image.naturalHeight}`
+    }
+    if (!image.hasAttribute("width") && !image.hasAttribute("height")) {
+      image.width = image.naturalWidth
+      image.height = image.naturalHeight
+      // Intrinsic attributes must not turn a responsive auto dimension into a fixed one.
+      const after = getComputedStyle(image)
+      const widthChanged = Math.abs(parseFloat(after.width) - parseFloat(width)) > 0.5
+      const heightChanged = Math.abs(parseFloat(after.height) - parseFloat(height)) > 0.5
+      if (widthChanged) image.style.width = "auto"
+      if (heightChanged) image.style.height = "auto"
+    }
+  }
   customize?.(source, sourceCss)
   prepareSections(source, request)
   const footnotes = prepareFootnotes(source, warnings, translatedCss.found)
