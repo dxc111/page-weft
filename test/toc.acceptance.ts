@@ -108,7 +108,7 @@ describe("table of contents pagination", () => {
     } finally { await page.close() }
   })
 
-  it("uses the same directory in the public browser view and navigates to a target", async () => {
+  it("keeps document TOC links and bookmarks without adding preview navigation", async () => {
     const page = await browser.newPage()
     try {
       await page.setViewport({ width: 1000, height: 700 })
@@ -131,13 +131,20 @@ describe("table of contents pagination", () => {
           css: "body{font:14px/1.5 sans-serif}", format: "A4", landscape: false, marginMm: 14, oversizeMode: "overflow", toc: true
         })
         const doc = result.frame.contentDocument!
-        const links = [...doc.querySelectorAll<HTMLAnchorElement>("[data-pageweft-navigation] a")]
+        const links = [...doc.querySelectorAll<HTMLAnchorElement>(".h2p-output [data-pageweft-toc] a")]
         links.at(-1)!.click()
-        return { errorCode, labels: links.map((link) => link.textContent), expected: result.report.toc!.entries[0]!.children[0]!.pageLabel, scroll: window.scrollY }
+        await new Promise(requestAnimationFrame)
+        return { errorCode, navigation: doc.querySelectorAll("[data-pageweft-navigation]").length,
+          labels: links.map((link) => link.querySelector("[data-pageweft-toc-label]")!.textContent),
+          pageLabel: links.at(-1)!.querySelector("[data-pageweft-page-number]")!.textContent,
+          expected: result.report.toc!.entries[0]!.children[0]!.pageLabel,
+          outline: result.printDocument.outline[0]!.children[0]!.title, scroll: window.scrollY }
       }, library)
       assert.equal(state.errorCode, "TOC_NOT_CONVERGED")
-      assert.equal(state.labels.length, 2)
-      assert.equal(state.labels[1], `终点 · ${state.expected}`)
+      assert.equal(state.navigation, 0)
+      assert.deepEqual(state.labels, ["开始", "终点"])
+      assert.equal(state.pageLabel, state.expected)
+      assert.equal(state.outline, "终点")
       assert.ok(state.scroll > 0)
     } finally { await page.close() }
   })

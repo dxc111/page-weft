@@ -14,7 +14,7 @@ export const createPrintDocument = (source: Document, report: PaginationReport, 
     const sheet = styles[index]?.sheet
     if (sheet) style.textContent = [...sheet.cssRules].map((rule) => rule.cssText).join("\n")
   })
-  clone.querySelectorAll("[data-h2p-paginated-view], [data-pageweft-navigation]").forEach((node) => node.remove())
+  clone.querySelectorAll("[data-h2p-paginated-view]").forEach((node) => node.remove())
   sanitizeSnapshot(clone)
   if (!clone.querySelector("base")) {
     const base = clone.createElement("base")
