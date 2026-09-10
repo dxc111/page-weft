@@ -5,11 +5,13 @@ import { PageweftError, restoreRenderError } from "../errors.js"
 import type { PrintDocument } from "../print-document.js"
 import { tocEntrySchema } from "../pagination-report.js"
 import { flattenToc, type TocEntry } from "../toc.js"
+import { PageLabelSchema } from "../page-numbering.js"
 
 const positive = Schema.Number.pipe(Schema.finite(), Schema.positive())
 const pageNumber = positive.pipe(Schema.int())
 const metadata = Schema.Struct({
   pageCount: pageNumber, widthMm: positive, heightMm: positive, outline: Schema.Array(tocEntrySchema),
+  pageLabels: Schema.optional(Schema.Array(PageLabelSchema)),
   targets: Schema.Array(Schema.Struct({ id: Schema.String, page: pageNumber,
     xMm: Schema.Number.pipe(Schema.finite()), yMm: Schema.Number.pipe(Schema.finite()) }))
 })
@@ -28,6 +30,16 @@ export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocumen
       throw new PageweftError("RENDER_FAILED", "export", "PDF 页数或纸张尺寸与预览不一致；请直接打印 printDocument.html 并使用 CSS 纸张设置")
     }
     const targets = new Map(data.targets.map((target) => [target.id, target]))
+    if (data.pageLabels) {
+      if (data.pageLabels.length !== data.pageCount || data.pageLabels.some((label, index) =>
+        label.page !== index + 1 || label.sectionPages > data.pageCount || label.sectionPage > label.sectionPages ||
+        (label.number === null ? label.label !== "" : !label.label))) {
+        throw new InputError({ message: "PDF 页标签必须按物理页顺序完整提供，且编号状态有效" })
+      }
+      const nums = data.pageLabels.flatMap((label, index) => [index,
+        pdf.context.obj({ P: PDFHexString.fromText(label.label) })])
+      pdf.catalog.set(PDFName.of("PageLabels"), pdf.context.obj({ Nums: nums }))
+    }
     if (targets.size !== data.targets.length) throw new InputError({ message: "PDF 书签目标 ID 不能重复" })
     for (const item of flattenToc(data.outline)) {
       const target = targets.get(item.id)
@@ -36,7 +48,7 @@ export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocumen
         throw new InputError({ message: `无效的 PDF 书签目标：${item.id}` })
       }
     }
-    if (!data.outline.length) return bytes
+    if (!data.outline.length) return data.pageLabels ? pdf.save() : bytes
     const root = pdf.context.obj({ Type: "Outlines" })
     const rootRef = pdf.context.register(root)
     const append = (entries: ReadonlyArray<TocEntry>, parent: PDFDict, parentRef: PDFRef): number => {

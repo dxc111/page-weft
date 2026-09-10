@@ -55,6 +55,8 @@ describe("packed npm artifact", () => {
       "dist/cli.js",
       "dist/index.js",
       "dist/node.js",
+      "dist/pdf.js",
+      "dist/pdf.d.ts",
       "dist/public/app.js",
       "dist/public/index.html",
       "dist/public/render.js"
@@ -70,8 +72,10 @@ describe("packed npm artifact", () => {
       import * as root from 'pageweft'
       import * as browser from 'pageweft/browser'
       import * as node from 'pageweft/node'
+      import { completePdf } from 'pageweft/pdf'
       assert.equal(root.PaginatedView, browser.PaginatedView)
       assert.equal(typeof node.renderPdf, 'function')
+      assert.equal(typeof completePdf, 'function')
       assert.equal(typeof browser.TocError, 'function')
       assert.equal(typeof node.RenderAbortedError, 'function')
       assert.equal('BrowserView' in root, false)
@@ -82,11 +86,14 @@ describe("packed npm artifact", () => {
     await writeFile(path.join(directory, "consumer.mts"), `
       import { PaginatedView, type PaginationReport } from 'pageweft/browser'
       import { renderPdf, type RenderInput } from 'pageweft/node'
+      import { completePdf, type PageLabel } from 'pageweft/pdf'
       declare const view: PaginatedView
       const input: RenderInput = { html: '<p>hello</p>' }
       const preview = await view.render({ source: input.html }, { timeoutMs: 1000 })
       const pdf = await renderPdf(input)
       const reports: PaginationReport[] = [preview.report, pdf.report]
+      const labels: ReadonlyArray<PageLabel> | undefined = preview.printDocument.pageLabels
+      await completePdf(pdf.bytes, preview.printDocument)
       const overflow: number = reports[0]!.diagnostics.pageOverflow.count
       const operations: number = reports[1]!.diagnostics.performance.operations
       await view.render({ source: input.html, scripts: { enabled: false } })

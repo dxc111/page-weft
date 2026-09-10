@@ -1,4 +1,5 @@
 import type { TocEntry } from "./toc.js"
+import type { PageLabel } from "./page-numbering.js"
 
 export type PrintTarget = Readonly<{ id: string; page: number; xMm: number; yMm: number }>
 
@@ -10,4 +11,5 @@ export type PrintDocument = Readonly<{
   heightMm: number
   outline: ReadonlyArray<TocEntry>
   targets: ReadonlyArray<PrintTarget>
+  pageLabels?: ReadonlyArray<PageLabel>
 }>
