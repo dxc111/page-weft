@@ -24,7 +24,7 @@ pnpm install
 pnpm dev
 ```
 
-打开 [在线体验](http://127.0.0.1:6006/#/playground)：阅读《荷塘月色》、英文《爱丽丝梦游仙境》节选、HTTP 状态码参考、带词语注释的《兰亭集序》，或修改一份商务报价单（演示数据）。编辑 HTML/CSS 或导入公开网址，生成文档预览，再复制或下载浏览器／Node 接入代码。[示例来源与参考站点](docs/example-sources.md)有完整记录。
+打开 [在线体验](http://127.0.0.1:6006/#/playground)：19 份文档按阅读与出版、业务文档、排版与接入分类，可按功能搜索。除了散文、书籍和报价单，还包括复杂列表、验收台账、长脚注、装订书稿、图册、已填写表单及动态周报。编辑 HTML/CSS 或导入公开网址，再复制或下载保留运行配置的浏览器／Node 接入代码。[功能覆盖与验收](docs/playground-coverage.md)及[示例来源](docs/example-sources.md)记录了使用方式与内容边界。
 
 文档站还包含完整浏览器 API、Node/CLI、错误诊断、目录和脚本说明。构建可发布版本使用 `pnpm run build:docs`，独立产物 `docs/dist/` 包含文档、网址加载服务和同版本的 `public/downloads/pageweft.tgz`，访问者可下载后在自己的项目中安装。`pnpm run test:docs` 验证静态站及下载包的实际用法。
 
