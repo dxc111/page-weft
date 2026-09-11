@@ -96,6 +96,25 @@ describe("desktop document contract", () => {
     assert.deepEqual(locations, [["1", "3"], ["1", "3"]])
   })
 
+  it("preserves recto and verso section starts alongside logical numbering", async () => {
+    const locations = await page.evaluate(async () => {
+      const entry = '/browser.js'
+      const { PaginatedView } = await import(entry) as typeof import('../src/index.js')
+      const view = new PaginatedView(document.querySelector('#preview')!)
+      try {
+        const results = []
+        for (const side of ['right', 'recto', 'left', 'verso', 'auto']) {
+          const rendered = await view.render({ source: '<p>Cover</p><section id="one"><h1>First</h1></section><section id="two"><h1>Second</h1></section>',
+            css: `section{break-before:${side}}`, numbering: false,
+            sections: [{ from: '#one', numbering: { start: 1 } }, { from: '#two' }] })
+          results.push(['one', 'two'].map(id => Number(rendered.frame.contentDocument!.getElementById(id)!.closest<HTMLElement>('.h2p-page')!.dataset.pageNumber)))
+        }
+        return results
+      } finally { view.destroy() }
+    })
+    assert.deepEqual(locations, [[3, 5], [3, 5], [2, 4], [2, 4], [2, 3]])
+  })
+
   it("prints the frozen preview after disposal with logo, page numbers and independent project bookmarks", async () => {
     const snapshot = await page.evaluate(async () => {
       const entry = "/browser.js"
