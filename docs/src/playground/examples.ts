@@ -1,4 +1,5 @@
 import type { PaginatedViewRequest, RenderOptions } from "../../../src/index.js"
+import { featureExamples } from "./feature-examples.js"
 import namedReport from "./samples/named-report.html?raw"
 import numberedReport from "./samples/numbered-report.html?raw"
 import article from "./samples/moonlight.html?raw"
@@ -210,5 +211,6 @@ table { font-size: 13px; }
 .reading-log #reading-chart { display: block; width: 100% !important; height: auto !important; }
 .reading-log figcaption { font-size: 11px; color: #687b77; margin-top: 8px; }
 .reading-log h2 { break-after: avoid; }` }
-  }
+  },
+  ...featureExamples.map(example => ({ ...example, request: { ...example.request, css: `${css}\n${example.request.css ?? ""}` } }))
 ]
