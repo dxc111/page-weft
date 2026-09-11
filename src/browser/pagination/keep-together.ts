@@ -36,6 +36,7 @@ export const keepTogether = (
   const nested = nextContentSibling(source)
   if (writer.items > 0 && source.parentElement?.tagName === "LI" &&
       nested instanceof HTMLElement && nested.matches("ol,ul") &&
+      snapshot.styleOf(source).pageEnd === snapshot.styleOf(nested).pageStart &&
       !forced(snapshot.styleOf(source).breakAfter) && !forced(snapshot.styleOf(nested).breakBefore)) {
     const intro = source.cloneNode(true) as LayoutElement
     const lead = listLead(nested)
@@ -55,7 +56,8 @@ export const keepTogether = (
     if (!isLayoutElement(next) || snapshot.styleOf(next).display === "none") { next = next.nextElementSibling; continue }
     const before = snapshot.styleOf(previous).breakAfter
     const after = snapshot.styleOf(next).breakBefore
-    if (forced(before) || forced(after) || (!avoid(before) && !avoid(after))) break
+    if (snapshot.styleOf(previous).pageEnd !== snapshot.styleOf(next).pageStart ||
+        forced(before) || forced(after) || (!avoid(before) && !avoid(after))) break
     group.push(next)
     previous = next
     next = next.nextElementSibling
