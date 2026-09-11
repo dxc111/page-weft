@@ -1,4 +1,6 @@
 import type { PaginatedViewRequest } from "../../../src/index.js"
+import namedReport from "./samples/named-report.html?raw"
+import numberedReport from "./samples/numbered-report.html?raw"
 import article from "./samples/moonlight.html?raw"
 import book from "./samples/alice.html?raw"
 import reference from "./samples/http-status.html?raw"
@@ -45,14 +47,34 @@ export const playgroundExamples: ReadonlyArray<PlaygroundExample> = [
     request: { source: article, css, marginMm: 22 }
   },
   {
+    id: "named-pages", title: "报告的命名页面", summary: "封面 · 正文 · 横向附录",
+    description: "用 page 和 @page 为封面、正文及横向表格指定不同纸张与边距。表格自动续页，结束后恢复正文；目录、页脚与 PDF 使用相同页码。",
+    request: {
+      source: namedReport,
+      css: `${css}
+@page { size: A5; margin: 18mm; }
+@page cover { margin: 28mm 16mm; }
+@page body:left { margin-left: 16mm; margin-right: 22mm; }
+@page body:right { margin-left: 22mm; margin-right: 16mm; }
+@page wide { size: A4 landscape; margin: 16mm; }
+.report-cover { page: cover; padding-top: 50px; }
+.report-body { page: body; }
+.report-wide { page: wide; }
+.report-wide h2 { margin-top: 0; }
+table { font-size: 13px; }
+[data-pageweft-footer] { justify-content: center; color: #687b77; }`,
+      format: "A5", marginMm: 18, toc: { container: "#contents" },
+      sections: [{ from: "#cover", numbering: false, pageTemplate: { footer: "" } },
+        { from: "#contents", numbering: { style: "lower-roman", start: 1 } },
+        { from: "#body", numbering: { start: 1 } }],
+      pageTemplate: { footer: '<span data-pageweft-page></span>' }
+    }
+  },
+  {
     id: "numbering", title: "调研报告的分节页码", summary: "封面不编号 · 目录罗马数字 · 正文从 1 开始",
     description: "封面、目录、正文与附录独立编号；目录跟随目标页标签，附录显示 A-1。接入代码包含完整分节配置。",
     request: {
-      source: `<section id="report-cover"><h1 data-pageweft-toc-exclude>城市阅读空间调研</h1><p>演示报告 · 2026</p></section>
-<nav id="report-toc"></nav>
-<section id="report-body"><h1 id="scope">调研范围</h1><p>本报告使用合成数据，展示封面、目录与正文的编号关系。封面保留在 PDF 中，但不参与页码计数。</p><p>正文和目录采用同一个页标签；隐藏某页页脚不会改变后续页码。</p></section>
-<section class="chapter"><h1 id="findings">观察结果</h1><p>社区阅读空间兼具借阅、自习和交流功能。目录中本章显示为 2，PDF 阅读器中的页标签也为 2。</p></section>
-<section id="report-appendix"><h1 id="appendix">附录：记录表</h1><table><thead><tr><th>场所</th><th>记录内容</th></tr></thead><tbody><tr><td>社区书屋</td><td>座位、光照、无障碍通道</td></tr><tr><td>街角书店</td><td>活动安排、阅读区域</td></tr></tbody></table></section>`,
+      source: numberedReport,
       css: `${css}
 #report-cover { text-align: center; padding-top: 90px; }
 .chapter { break-before: page; }
