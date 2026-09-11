@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN" class="handover-root"><head><meta charset="utf-8"><title>设备借用交接单</title></head><body>
+<article class="handover-form">
+  <header><p class="eyebrow">山间书店 / 设备管理</p><h1>设备借用交接单</h1><p class="byline">表单编号 EQ-2026-018 · 演示填写记录</p></header>
+  <p>领取设备前核对编号与外观；归还时由接收方检查配件并记录异常。</p>
+  <fieldset><legend>借用信息</legend>
+    <label>活动名称<input name="event" value="待填写"></label>
+    <label>借用小组<input name="team" value=""></label>
+    <label>借用日期<input name="date" type="date" value="2026-06-01"></label>
+    <label>使用区域<select name="room"><option value="reading">安静阅读区</option><option value="workshop">中央活动区</option><option value="entrance">入口展示区</option></select></label>
+  </fieldset>
+  <table><caption>设备清单</caption><thead><tr><th>设备</th><th>编号</th><th>数量</th><th>借出时状态</th></tr></thead><tbody><tr><td>便携录音笔</td><td>REC-02</td><td>1</td><td>已充电，带收纳袋</td></tr><tr><td>桌面话筒</td><td>MIC-01</td><td>1</td><td>底座、线缆齐全</td></tr><tr><td>计时器</td><td>TMR-03</td><td>1</td><td>显示正常</td></tr></tbody></table>
+  <fieldset><legend>归还检查</legend><div class="checks"><label><input name="returned" type="checkbox">设备已归还</label><label><input name="accessories" type="checkbox">配件已点清</label><label><input name="repair" type="checkbox" checked>需要维修</label></div>
+    <div class="checks"><label><input type="radio" name="condition" value="ok">可正常使用</label><label><input type="radio" name="condition" value="review" checked>待进一步复核</label></div>
+    <label>交接备注<textarea name="notes" rows="4">待记录</textarea></label>
+  </fieldset>
+  <p>借用方：活动组　　接收方：当日值班组<br>归档方式：与活动执行手册一同保存。</p>
+  <footer class="source">本表已用合成数据填写，不含真实姓名或联系方式。预览保留控件当前值，不会提交表单或触发设备管理业务。</footer>
+</article>
+</body></html>

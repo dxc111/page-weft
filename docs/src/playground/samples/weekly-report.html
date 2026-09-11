@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>书店活动周报</title></head><body>
+<article class="weekly-report">
+  <header><p class="eyebrow">山间书店 / 活动运营</p><h1>六月第一周活动回顾</h1><p class="byline">2026 年 6 月 1 日—7 日 · 合成活动数据</p></header>
+  <p>本周安排了三类小型活动。下表按场次记录报名与到场情况；重复参加不同场次的人会重复计入人次，不把到场人次称为独立访客数。</p>
+  <p id="weekly-summary" class="summary-box">正在汇总活动记录…</p>
+  <figure><canvas id="attendance-chart" width="960" height="400" role="img" aria-label="各场活动报名与到场人次对比，详细数字见下表"></canvas><figcaption>图 1　每组上方为报名，下方为实际到场。</figcaption></figure>
+  <table><caption>逐场活动记录（可直接修改数字）</caption><thead><tr><th>活动</th><th>日期</th><th>报名人次</th><th>到场人次</th></tr></thead><tbody><tr><td>午间共读</td><td>6 月 2 日</td><td data-registered>12</td><td data-attended>10</td></tr><tr><td>街区地图工作坊</td><td>6 月 5 日</td><td data-registered>18</td><td data-attended>15</td></tr><tr><td>周末书友交流</td><td>6 月 7 日</td><td data-registered>16</td><td data-attended>14</td></tr></tbody></table>
+  <h2>从记录中能看到什么</h2><p>这三场记录只能描述当周活动，不能直接代表长期趋势。到场率由到场人次除以报名人次计算；缺席原因没有调查，因此报告不对原因作推断。</p>
+  <h2>下周行动</h2><ol><li>保留每场的签到时间与报名截止时间，使统计口径可追溯。</li><li>为临时到场者单独记一列，避免混入本周“报名后到场”的口径。</li><li>活动结束后征求参与者意见，把定性反馈与人次统计分开保存。</li></ol>
+  <footer class="source">示例数据，不代表真实运营成绩。脚本从当前表格读取数字，校验后绘制 Canvas；就绪信号发出后生成稳定快照。</footer>
+</article>
+<script>
+(async () => {
+  await document.fonts.ready;
+  const rows = [...document.querySelectorAll('tbody tr')];
+  const values = rows.map(row => [Number(row.querySelector('[data-registered]').textContent), Number(row.querySelector('[data-attended]').textContent)]);
+  if (values.some(([registered, attended]) => !Number.isSafeInteger(registered) || !Number.isSafeInteger(attended) || registered < 0 || attended < 0 || attended > registered)) throw new Error('报名与到场须为非负整数，且到场不能超过报名');
+  const registered = values.reduce((sum, row) => sum + row[0], 0);
+  const attended = values.reduce((sum, row) => sum + row[1], 0);
+  document.querySelector('#weekly-summary').textContent = `共 ${rows.length} 场活动，报名 ${registered} 人次，到场 ${attended} 人次；到场率${registered ? ` ${(attended / registered * 100).toFixed(1)}%` : '暂无（报名为零）'}。`;
+  const canvas = document.querySelector('#attendance-chart');
+  const ctx = canvas.getContext('2d');
+  ctx.scale(2, 2);
+  ctx.fillStyle = '#f0f5f2'; ctx.fillRect(0, 0, 480, 200);
+  ctx.font = '12px sans-serif'; ctx.textBaseline = 'middle';
+  const maximum = Math.max(1, ...values.flat());
+  values.forEach((pair, index) => {
+    const y = 30 + index * 60;
+    ctx.fillStyle = '#243c3d'; ctx.fillText(rows[index].cells[0].textContent, 12, y + 10);
+    pair.forEach((value, series) => {
+      const width = value / maximum * 270;
+      ctx.fillStyle = series ? '#27806c' : '#a8cbbb'; ctx.fillRect(130, y + series * 20, width, 15);
+      ctx.fillStyle = '#243c3d'; ctx.fillText(String(value), 138 + width, y + series * 20 + 7);
+    });
+  });
+  dispatchEvent(new Event('html2pdf:ready'));
+})();
+</script>
+</body></html>
