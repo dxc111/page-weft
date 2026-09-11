@@ -148,8 +148,9 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
       for (const node of [previewDocument.documentElement, previewDocument.body]) {
         node.style.setProperty("background", getComputedStyle(element).getPropertyValue("--pg-canvas").trim(), "important")
       }
-      paperWidth = result.report.diagnostics.pageGeometry.width * 96 / 25.4 + 64
-      paperHeight = result.report.diagnostics.pageGeometry.height * 96 / 25.4 + 64
+      const geometries = result.report.diagnostics.pageGeometry.pages ?? [result.report.diagnostics.pageGeometry]
+      paperWidth = Math.max(...geometries.map(page => page.width)) * 96 / 25.4 + 64
+      paperHeight = Math.max(...geometries.map(page => page.height)) * 96 / 25.4 + 64
       pageTops = result.pages.map((page) => page.getBoundingClientRect().top)
       currentPage.disabled = false
       currentPage.max = String(result.pageCount)
