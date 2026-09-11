@@ -67,7 +67,7 @@
 | ID | 需求与官方依据 | 最小验收样例 | 当前状态 |
 |---|---|---|---|
 | P0-01 | 输入在 `print` cascade 下形成不可变快照；分页前等待字体/图片或明确失败。[Paged 入门](https://pagedjs.org/en/documentation/2-getting-started-with-paged.js/)、[V 字体/print media](https://docs.vivliostyle.org/en/reference/supported-css-features/#media-queries) | `@media screen/print` 相反高度 + 延迟字体/图片；页数只由 print 结果决定，404 有诊断 | **部**：已切 print、等 font/img；外部资源直接阻断，无资产契约 |
-| P0-02 | 页面几何统一支持任意长度 size、标准纸张、portrait/landscape、四边 margin；规则见 [Page 3](https://www.w3.org/TR/css-page-3/#page-size-prop) | A5 自定义 148×210mm、横向、四边不同 margin；DOM 内容区与 PDF MediaBox 一致 | **部**：通用 `@page` 已支持 A/B/C/JIS-B、常用北美纸张、自定义长度、方向与四边 margin，并验证 PDF MediaBox；命名/伪类页的可变几何未完成 |
+| P0-02 | 页面几何统一支持任意长度 size、标准纸张、portrait/landscape、四边 margin；规则见 [Page 3](https://www.w3.org/TR/css-page-3/#page-size-prop) | A5 自定义 148×210mm、横向、四边不同 margin；DOM 内容区与 PDF MediaBox 一致 | **部**：支持 A/B/C/JIS-B、常用北美纸张、绝对长度、方向与四边 margin；命名/伪类页逐页解析可变几何，验证混合尺寸 PDF MediaBox。任意表达式 size 与完整页框模型仍未覆盖 |
 | P0-03 | 建立 source node → fragment → page 的稳定身份映射，重复 fragment 不产生重复 ID；符合 [Fragmentation 模型](https://www.w3.org/TR/css-break-3/#fragmentation-model) | 三层嵌套节点跨 4 页；源 ID 唯一，所有 continuation 可追溯，选择器不因包装失效 | **部**：会重建祖先/移除后续 ID，但无稳定 fragment map |
 | P0-04 | 普通块递归分片，正确处理 margin collapse、padding/border/background 和 `box-decoration-break`。[Break 3](https://www.w3.org/TR/css-break-3/#break-decoration) | 带圆角、背景、上下 margin 的嵌套 section 跨页；slice/clone 各有像素基线 | **部**：递归拆子节点并清部分 margin；无 decoration/margin collapse 语义 |
 | P0-05 | 完整 forced break：page/left/right/recto/verso；按优先级插入 blank page。[Break 3](https://www.w3.org/TR/css-break-3/#forced-breaks) | 连续 left/right/recto/verso，验证页码奇偶、空白页及空白页样式 | **已**：延迟 break 约束、左右页补白、文末 break 消除和结构化决策均有 Chrome 冒烟 |
@@ -88,7 +88,7 @@
 
 | ID | 需求与官方依据 | 最小验收样例 | 当前状态 |
 |---|---|---|---|
-| P1-01 | `:first/:left/:right/:blank`、named pages 和 `page` 属性，页面状态按 [Page 3](https://www.w3.org/TR/css-page-3/#using-named-pages)传播 | 封面、章首、横向表、故意 blank；每类尺寸/边距/背景正确 | **部**：支持 `:first` 覆盖页边距，并已验证首页全出血、后续页边距及 margin boxes；其他伪类、named pages、可变尺寸和 page 属性未完成 |
+| P1-01 | `:first/:left/:right/:blank`、named pages 和 `page` 属性，页面状态按 [Page 3](https://www.w3.org/TR/css-page-3/#using-named-pages)传播 | 封面、章首、横向表、故意 blank；每类尺寸/边距/背景正确 | **部**：已实现块流命名页传播、四类物理页伪类、列表/组合选择器、可变尺寸/边距/背景、父级空白页与命名脚注区级联。已覆盖混合尺寸预览/PDF/书签/模板；RTL 页序、页组 `:nth()`、`@layer` 与完整页框仍缺，见[实现记录](named-pages-implementation.md) |
 | P1-02 | 16 个 margin boxes 参与尺寸计算，支持 content、边框背景、对齐、溢出；见 [Page 3 margin boxes](https://www.w3.org/TR/css-page-3/#margin-boxes) | 四边各放长短内容、页码和图标；正文不得与 margin box 重叠 | **部**：把标准 margin boxes 交给 Chrome 131+ 原生打印实现，已对 top/bottom 做 3 页文本和图像验收；16 区、溢出与伪类组合矩阵未完成 |
 | P1-03 | page/pages、自定义 counter、`@counter-style` 与生成内容在 fragment、blank、named page 间 reset/set/increment 正确。[Page counters](https://www.w3.org/TR/css-page-3/#page-based-counters) | 罗马前言+阿拉伯正文+附录重置，`::before`/`attr()` 生成编号；TOC 与 margin box 一致 | **部**：原生 margin box 的 `page/pages` 已验证 1/3～3/3；显式 `numbering`/`sections` 统一 DOM 模板、TOC 和 PDF 逻辑页标签，覆盖罗马/中文/前缀/重启/不编号；通用 CSS counter/reset/set、blank/named page 组合尚未验收 |
 | P1-04 | named strings/running elements 支持 first/start/last/first-except，并在重排后稳定。[GCPM](https://www.w3.org/TR/css-gcpm-3/#running-headers-and-footers) | 章节标题跨页、章首页空页眉、左右页不同；长标题可控截断 | **无** |
@@ -107,7 +107,7 @@
 | ID | 需求与官方依据 | 最小验收样例 | 当前状态 |
 |---|---|---|---|
 | P2-01 | bleed/crop/cross marks、page group、`:nth()` 与 inside/outside 逻辑边距 | 骑马订册 16 页，3mm bleed、crop marks、左右页装订边；与 [Page 3](https://www.w3.org/TR/css-page-3/)基线一致 | **无** |
-| P2-02 | GCPM 脚注区、call/marker、display、policy、跨页脚注和计数器；[GCPM footnotes](https://www.w3.org/TR/css-gcpm-3/#footnotes) | 一页 0/1/8 个脚注、超长脚注、脚注内列表/链接；正文/脚注联合收敛 | **部**：支持 `float: footnote`/DPUB-ARIA、`@footnote` 区域样式、block/inline/compact、auto/line/block 和文本脚注 continuation；候选事务与续页 cursor 已用 A5 六页样稿验证，5 个 PDF 链接目标完整。命名/伪类页的区域 cascade、自定义 counter/pseudo，以及表格/图片脚注内部切片仍缺 |
+| P2-02 | GCPM 脚注区、call/marker、display、policy、跨页脚注和计数器；[GCPM footnotes](https://www.w3.org/TR/css-gcpm-3/#footnotes) | 一页 0/1/8 个脚注、超长脚注、脚注内列表/链接；正文/脚注联合收敛 | **部**：支持 `float: footnote`/DPUB-ARIA、`@footnote` 区域样式、block/inline/compact、auto/line/block 和文本脚注 continuation；候选事务与续页 cursor 已用 A5 六页样稿验证，5 个 PDF 链接目标完整。已补命名/伪类页区域 cascade 与续脚注避开补空白页；自定义 counter/pseudo，以及表格/图片脚注内部切片仍缺 |
 | P2-03 | page/column floats 候选位置、clear、defer、锚点顺序、最大延后页数；[Page Floats](https://drafts.csswg.org/css-page-floats/) | top/bottom/snap 双图竞争 + 跨栏图；不乱序、不饿死、无法放置时报错 | **无** |
 | P2-04 | flex/grid 内部真正 fragmentation，遵守 item order、span、baseline 与 break 规则 | 超页 flex column、12 行 grid、item 内表格；无重叠/丢项，DOM 阅读序不变 | **无** |
 | P2-05 | rotate/skew/3D、`transform-box`、内容 `zoom` 与跨页 transformed container 有规范化策略 | 四角旋转越界、嵌套 scale+rotate、zoom 50/200%；visual bounds 与截图一致 | **部**：只承诺常见二维 scale/translate |

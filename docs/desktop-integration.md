@@ -81,6 +81,10 @@ async function printPreview(snapshot: PrintDocument): Promise<Uint8Array> {
 
 `completePdf()` 不启动浏览器，验证实际 PDF 页数和纸张尺寸，再写入精确位置的书签与可选的 `pageLabels`。没有书签时也写入页标签。它不能通过页数判断所有像素是否一致；模板、字体与真实应用版本仍需集成验收。输入错误为 `INPUT_INVALID`，打印尺寸/页数不一致为 `RENDER_FAILED`，`phase` 为 `export`。
 
+命名页可在同一文档混排纵向正文与横向附表。IPC 应原样保留 `printDocument.pageSizes`：数组按物理页排序，含每页 `widthMm/heightMm`。`completePdf()` 逐页校验 MediaBox，并按书签目标页的高度转换坐标。旧快照没有该数组时，继续使用顶层 `widthMm/heightMm` 作为统一尺寸。宿主不要另行设置统一 `pageSize` 覆盖 `preferCSSPageSize`。
+
+预览缩放应使用 `report.diagnostics.pageGeometry.pages` 中最大的宽度计算适配比例；顶层 `pageGeometry.width/height` 仅为默认纸张值。页脚模板按每页边距布局。具体 CSS 与语义见 [命名页面](../README.md#命名页面与混合纸张)；本次 SDK 回归不代表 Lattics 的 Electron 打包版本已完成验收。
+
 ## 页眉页脚
 
 - `pageTemplate.header` / `footer` 是普通 HTML，位于 `@page` 预留的上下边距内；可放 Logo、文字和页码。
@@ -128,3 +132,5 @@ outline: {
 Chrome 自动化通过与真实 Electron 应用验收是不同证据。接入 Lattics 后，还需用其打包版本验证自定义协议、字体、分析表、公式和真实长项目。
 
 宿主已安装 Electron 时，还可执行 `"/path/to/Electron" scripts/electron-smoke.cjs`。脚本使用独立临时 profile，验证 Logo、实际罗马页码和同份快照的 PDF/书签，不启动宿主应用或读取其用户数据。已在 Electron 30.5.1 / Chromium 124.0.6367.243 上验证；该检查不要求 SDK 新增 Electron 依赖。
+
+脚本现包含同尺寸命名页及不同边距。使用 `--mixed-pages` 可检查混合纸张；Chromium 124 在此项未通过，SDK 会拒绝其错误尺寸 PDF。已验证混合纸张的内核为 Chromium 152；升级到其他版本仍需运行该检查。页数、逐页尺寸与实际 Lattics 排版都通过后，才能开启宿主中的混合纸张导出。

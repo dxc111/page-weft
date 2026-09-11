@@ -156,6 +156,37 @@ const result = await view.render({
 
 需要严格输出时设置 `resourceMode: "error"`，坏图、加载失败的字体和未内联的外部样式表会阻止渲染。默认 `warn` 保持兼容。`oversizeMode: "error"` 禁止强制缩放或溢出；`minScale` 可限制默认 scale 模式的最低比例，低于下限报 `CONTENT_OVERSIZE`。未设置时保留原有缩放行为。
 
+### 命名页面与混合纸张
+
+直接使用 CSS `page` 与 `@page`，无需增加宿主配置：
+
+```ts
+const result = await view.render({
+  source: '<section class="cover">封面</section><main class="body"><h1>正文</h1>' +
+    '<section class="wide"><h2>横向附表</h2><table>...</table></section><p>继续正文</p></main>',
+  css: `
+    @page { size: A5; margin: 16mm; }
+    @page cover { margin: 0; background-color: #e8eff5; }
+    @page body:left { margin-left: 14mm; margin-right: 20mm; }
+    @page body:right { margin-left: 20mm; margin-right: 14mm; }
+    @page wide { size: A4 landscape; margin: 12mm; }
+    .cover { page: cover; }
+    .body { page: body; }
+    .wide { page: wide; }
+  `
+})
+console.log(result.report.diagnostics.pageGeometry.pages)
+// 每个物理页的 { page, name, width, height, margins }，长度单位 mm
+```
+
+相邻同名块可共页，名称变化才强制换页；嵌套块结束后恢复父级页型。支持 `:first/:left/:right/:blank`、组合选择器、选择器列表、优先级与 `!important`。`:first` 指文档物理第一页；左右页目前按从右页开始的 LTR 顺序交替。补空白页使用父级页型，续脚注移到后续内容页。页型中的 `@footnote` 分隔线、间距等也按页匹配。
+
+每页在测量正文前确定尺寸与边距；预览、HTML 模板、TOC、书签和实际 PDF 使用同一几何。`printDocument.pageSizes` 按物理页提供 `{ widthMm, heightMm }`，宿主应完整传给 `completePdf()`；旧 `widthMm/heightMm` 保留默认纸张值，不能用来推断混合文档的每页尺寸。Playground 的「命名页面」用例可以直接体验并复制代码。
+
+混合尺寸打印需要宿主支持：已在 Chromium 152 验证；Electron 30 / Chromium 124 的混合尺寸 PDF 无法通过校验，会报 `RENDER_FAILED`，同尺寸命名页不受此限制。请使用 [Electron 验收脚本](scripts/electron-smoke.cjs) 的 `--mixed-pages` 检查实际打印内核。
+
+命名页不隐含页码重置或节模板切换，这些继续使用 `numbering` / `sections`。尚未支持页组 `:nth()`、RTL/竖排页序、`@layer` 页规则级联以及任意页框 border/padding；flex/grid 和表格内部的页型切换也不属于当前分片能力。来源与验收范围见[命名页面实现记录](docs/named-pages-implementation.md)。
+
 ### 脚本与失败处理
 
 浏览器脚本默认不执行。确需执行输入脚本时，应显式启用，并由宿主代码决定失败后的行为：
@@ -205,7 +236,7 @@ console.log(output.report.diagnostics.pageOverflow.count)
 console.log(output.report.diagnostics.performance.operations)
 ```
 
-浏览器和 Node 共享并导出 `PaginationReport`、`PaginationDiagnostics`、`PaginationPerformance` 和 `PageGeometry` 类型。运行时报告会经过结构校验，无效数据抛出 `REPORT_INVALID`；不会被降级为成功的空报告。
+浏览器和 Node 共享并导出 `PaginationReport`、`PaginationDiagnostics`、`PaginationPerformance`、`PageGeometry` 和 `PageLayout` 类型。运行时报告会经过结构校验，无效数据抛出 `REPORT_INVALID`；不会被降级为成功的空报告。
 
 Node 与浏览器入口共享输入快照、Failure Policy 和分页语义；最终像素仍可能因 Chromium 版本、字体和宿主资源不同而变化。Node 默认阻止远程 HTTP(S) 子资源；相对资源只可读取 `baseDirectory` 内文件。需要远程资源时，在第二个参数中设置 `allowRemoteResources: true`；`scripts`、`failurePolicy`、`timeoutMs` 和 `signal` 也通过第二个参数传入。
 
@@ -270,9 +301,9 @@ pnpm run test:docs
 
 ## 能力边界
 
-当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、超高富文本单元格和嵌套表格、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页及相邻块 avoid、超高元素策略、多级目录、独立 PDF 书签、固定页眉页脚、打印快照和分页诊断。
+当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、超高富文本单元格和嵌套表格、脚注、命名 `@page` 与物理页伪类、混合纸张及逐页边距、强制分页及相邻块 avoid、超高元素策略、多级目录、独立 PDF 书签、固定页眉页脚、打印快照和分页诊断。
 
-flex/grid 内部分片、命名页面、随章节变化的页眉页脚（running content）、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整。复杂文档应使用实际 HTML、字体和资源验证分页结果；完整需求状态见[分页需求](docs/pagination-requirements.md)。
+flex/grid 内部分片、命名页组、随章节变化的页眉页脚（running content）、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整。复杂文档应使用实际 HTML、字体和资源验证分页结果；完整需求状态见[分页需求](docs/pagination-requirements.md)。
 
 脚本 sandbox 能隔离 DOM 权限，但不是抵御 CPU/内存耗尽的多租户安全边界；CLI 配置模块作为宿主代码运行，只能加载可信文件。
 
