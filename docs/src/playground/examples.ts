@@ -1,4 +1,4 @@
-import type { PaginatedViewRequest } from "../../../src/index.js"
+import type { PaginatedViewRequest, RenderOptions } from "../../../src/index.js"
 import namedReport from "./samples/named-report.html?raw"
 import numberedReport from "./samples/numbered-report.html?raw"
 import article from "./samples/moonlight.html?raw"
@@ -15,7 +15,10 @@ export type PlaygroundExample = Readonly<{
   title: string
   summary: string
   description: string
+  category: string
+  features: readonly string[]
   request: PaginatedViewRequest & { source: string }
+  options?: Omit<RenderOptions, "signal">
   prepareSource?: (source: Document) => void
 }>
 
@@ -43,11 +46,13 @@ tbody tr:nth-child(even) { background: #f6f9f7; }
 export const playgroundExamples: ReadonlyArray<PlaygroundExample> = [
   {
     id: "article", title: "荷塘月色", summary: "中文散文 · 朱自清",
+    category: "阅读与出版", features: ["中文", "段落", "孤行控制", "引文"],
     description: "朱自清的散文原作，体验中文段落、引文与阅读版式。",
     request: { source: article, css, marginMm: 22 }
   },
   {
     id: "named-pages", title: "报告的命名页面", summary: "封面 · 正文 · 横向附录",
+    category: "阅读与出版", features: ["命名页面", "混合纸张", "左右页", "page", "@page", "页边距"],
     description: "用 page 和 @page 为封面、正文及横向表格指定不同纸张与边距。表格自动续页，结束后恢复正文；目录、页脚与 PDF 使用相同页码。",
     request: {
       source: namedReport,
@@ -72,6 +77,7 @@ table { font-size: 13px; }
   },
   {
     id: "numbering", title: "调研报告的分节页码", summary: "封面不编号 · 目录罗马数字 · 正文从 1 开始",
+    category: "阅读与出版", features: ["分节", "页标签", "页码重置", "罗马数字", "附录前缀", "目录"],
     description: "封面、目录、正文与附录独立编号；目录跟随目标页标签，附录显示 A-1。接入代码包含完整分节配置。",
     request: {
       source: numberedReport,
@@ -92,6 +98,7 @@ table { font-size: 13px; }
   },
   {
     id: "toc", title: "爱丽丝梦游仙境", summary: "英文书籍 · 封面与目录",
+    category: "阅读与出版", features: ["英文", "自动目录", "书签", "链接", "章节分页"],
     description: "英文原作前三章节选，包含封面、可点击目录与章节导航。",
     request: { source: book, css: `${css}
 .book { font: 16px/1.8 Georgia, serif; }
@@ -106,16 +113,19 @@ table { font-size: 13px; }
   },
   {
     id: "table", title: "HTTP 状态码速查", summary: "技术参考 · IANA 数据",
+    category: "业务文档", features: ["长表格", "重复表头", "外部链接"],
     description: "真实状态码与规范链接，查阅长表并观察连续表头。",
     request: { source: reference, css, marginMm: 18 }
   },
   {
     id: "footnotes", title: "兰亭集序", summary: "古文阅读 · 词语脚注",
+    category: "阅读与出版", features: ["脚注", "float: footnote", "中文"],
     description: "王羲之原文与独立编写的词语注释，正文与页下注释对应。",
     request: { source: annotated, css, marginMm: 22 }
   },
   {
     id: "invoice", title: "品牌网站报价单", summary: "商务文档 · 演示数据",
+    category: "业务文档", features: ["费用明细", "数字对齐", "表格"],
     description: "包含服务明细、费用合计与交付计划的商务文档。",
     request: { source: quote, css: `${css}
 .quote header { margin-bottom: 20px; }
@@ -129,6 +139,7 @@ table { font-size: 13px; }
   },
   {
     id: "research", title: "阅读空间研究", summary: "项目报告 · 封面与品牌页眉",
+    category: "业务文档", features: ["页眉页脚", "SVG", "独立书签", "首页覆盖", "总页数"],
     description: "A5 研究报告：封面独立，正文带品牌页眉与罗马页码；接入代码保留项目书签配置，无需插入目录页。",
     request: { source: research, format: "A5", marginMm: 18, resourceMode: "error",
       outline: { selector: "[data-bookmark]", titleAttribute: "data-bookmark", levelAttribute: "data-level" },
@@ -151,6 +162,7 @@ table { font-size: 13px; }
   },
   {
     id: "interview", title: "书店访谈记录", summary: "分析长表 · 单元格跨页续排",
+    category: "业务文档", features: ["长单元格", "富文本表格", "跨页续排"],
     description: "完整保留一次访谈的上下文：长单元格跨页续排、表头重复，正文不缩小。",
     request: { source: interview, format: "A5", marginMm: 16, oversizeMode: "error", resourceMode: "error",
       css: `${css}
@@ -162,6 +174,7 @@ table { font-size: 13px; }
   },
   {
     id: "reading", title: "夏季阅读记录", summary: "Canvas 图表 · 数据与阅读回顾",
+    category: "排版与接入", features: ["Canvas", "DOM 输入", "prepareSource", "稳定快照"],
     description: "修改表格时长后重新预览，图表同步更新；接入代码展示如何绘制 Canvas，再交给 Pageweft 排版。",
     prepareSource: (source) => {
       const canvas = source.querySelector<HTMLCanvasElement>('#reading-chart')!
