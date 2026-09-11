@@ -21,9 +21,11 @@ export const addTocOutline = async (
     return { id, page: Number(page.dataset.pageNumber), x: bounds.left - pageBounds.left, y: bounds.top - pageBounds.top }
   }), [...new Set(flattenToc(toc.entries).map(({ id }) => id))])
   return completePdf(bytes, { pageCount, widthMm: geometry.width, heightMm: geometry.height,
+    ...(geometry.pages ? { pageSizes: geometry.pages.map(page => ({ widthMm: page.width, heightMm: page.height })) } : {}),
     ...(pageLabels ? { pageLabels } : {}),
     outline: toc.entries, targets: locations.map((target) => {
-      const margins = target.page === 1 ? geometry.firstPageMargins ?? geometry.margins : geometry.margins
+      const margins = geometry.pages?.[target.page - 1]?.margins ??
+        (target.page === 1 ? geometry.firstPageMargins ?? geometry.margins : geometry.margins)
       return { id: target.id, page: target.page,
         xMm: target.x * 25.4 / 96 + margins.left, yMm: target.y * 25.4 / 96 + margins.top }
     }) })

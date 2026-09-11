@@ -6,7 +6,10 @@ import { PageLabelSchema } from "./page-numbering.js"
 const number = Schema.Number.pipe(Schema.finite())
 const count = number.pipe(Schema.int(), Schema.nonNegative())
 const margins = Schema.Struct({ top: number, right: number, bottom: number, left: number })
-const geometry = Schema.Struct({ width: number, height: number, margins, firstPageMargins: Schema.optional(margins) })
+const pageLayout = Schema.Struct({ page: count, name: Schema.String, width: number, height: number, margins })
+export type PageLayout = typeof pageLayout.Type
+const geometry = Schema.Struct({ width: number, height: number, margins, firstPageMargins: Schema.optional(margins),
+  pages: Schema.optional(Schema.Array(pageLayout)) })
 export type PageGeometry = typeof geometry.Type
 
 const performance = Schema.Struct({

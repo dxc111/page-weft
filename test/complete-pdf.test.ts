@@ -17,3 +17,18 @@ it("validates serialized print metadata and rejects PDF mismatches before return
   await assert.rejects(completePdf(new Uint8Array([1, 2, 3]), document),
     (error) => error instanceof PageweftError && error.phase === "export")
 })
+
+it("validates each sheet size and bookmark bounds in mixed-size documents", async () => {
+  const pdf = await PDFDocument.create()
+  pdf.addPage([148 * 72 / 25.4, 210 * 72 / 25.4])
+  pdf.addPage([297 * 72 / 25.4, 210 * 72 / 25.4])
+  const bytes = await pdf.save()
+  const pageSizes = [{ widthMm: 148, heightMm: 210 }, { widthMm: 297, heightMm: 210 }]
+  const metadata = { pageCount: 2, widthMm: 148, heightMm: 210, pageSizes,
+    outline: [{ id: "wide", title: "Wide", level: 1, page: 2, pageLabel: "2", children: [] }],
+    targets: [{ id: "wide", page: 2, xMm: 250, yMm: 20 }] }
+  assert.equal((await PDFDocument.load(await completePdf(bytes, metadata))).getPageCount(), 2)
+  await assert.rejects(completePdf(bytes, { ...metadata, pageSizes: pageSizes.slice(0, 1) }), InputError)
+  await assert.rejects(completePdf(bytes, { ...metadata, pageSizes: [...pageSizes].reverse() }), PageweftError)
+  await assert.rejects(completePdf(bytes, { ...metadata, targets: [{ ...metadata.targets[0]!, xMm: 310 }] }), InputError)
+})

@@ -30,8 +30,10 @@ export const createPrintDocument = (source: Document, report: PaginationReport, 
     return Object.freeze({ id, page: Number(page.dataset.pageNumber),
       xMm: (rect.left - paper.left) * 25.4 / 96, yMm: (rect.top - paper.top) * 25.4 / 96 })
   })
-  const { width, height } = report.diagnostics.pageGeometry
+  const { width, height, pages } = report.diagnostics.pageGeometry
   return Object.freeze({ html: `<!doctype html>${clone.documentElement.outerHTML}`,
     ...(report.pageLabels ? { pageLabels: Object.freeze(report.pageLabels.map(label => Object.freeze({ ...label }))) } : {}),
-    pageCount: report.pageCount, widthMm: width, heightMm: height, outline, targets: Object.freeze(targets) })
+    pageCount: report.pageCount, widthMm: width, heightMm: height,
+    ...(pages ? { pageSizes: Object.freeze(pages.map(page => Object.freeze({ widthMm: page.width, heightMm: page.height }))) } : {}),
+    outline, targets: Object.freeze(targets) })
 }
