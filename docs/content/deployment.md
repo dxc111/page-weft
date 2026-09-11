@@ -84,6 +84,8 @@ pnpm dlx vercel deploy --prod
 
 首页和 `/index.html` 经 `api/index.ts` 返回，每次响应生成与 HTML 一致的 CSP nonce，并禁止共享缓存；静态资源与安装包继续由 CDN 提供。输入脚本仍在隔离 iframe 中执行，不需要放开主页面的 `unsafe-inline`。
 
+首页必须使用 `routes` 在静态文件匹配前转入函数；高层 `rewrites` 会让现有 `index.html` 优先返回，绕过 nonce 和 CSP。发布验收应检查 `/` 与 `/index.html` 的实际响应头和 HTML，不能仅凭动态示例可运行判断安全配置已经生效。
+
 发布后匿名检查首页、全部示例（包括动态周报和缺图处理）、`/api/source?url=https%3A%2F%2Fexample.com` 和 `/downloads/pageweft.tgz`。GitHub 仓库保持私有，生产站点提供公开访问。
 
 ## 代理网络中的域名解析
