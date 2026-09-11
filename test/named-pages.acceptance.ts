@@ -95,4 +95,110 @@ describe("named pages", () => {
     assert.deepEqual(result.report.diagnostics.pageGeometry.pages!.map(page => page.width), [100, 110, 120])
   })
 
+  it("prints mixed-size snapshots with matching labels, templates and bookmark targets", async () => {
+    const result = await render({ source: '<div class="cover" id="cover">Cover</div><nav id="toc"></nav>' +
+      '<section id="body"><h1 id="chapter">Chapter</h1><p>Body text</p></section>' +
+      '<section id="appendix"><h1 id="wide">Appendix</h1><p>Wide text</p></section>',
+      css: '@page{size:A5;margin:15mm}@page cover{margin:0}@page wide{size:A4 landscape;margin:20mm}' +
+        '.cover{page:cover}#appendix{page:wide}[data-pageweft-footer]{justify-content:center}',
+      toc: { container: "#toc" }, sections: [
+        { from: "#cover", numbering: false, pageTemplate: { footer: "" } },
+        { from: "#toc", numbering: { style: "lower-roman", start: 1 } },
+        { from: "#body", numbering: { start: 1 } }
+      ], pageTemplate: { footer: '<span data-pageweft-page></span>' } })
+    assert.deepEqual(result.pages.map(page => page.name), ["cover", "", "", "wide"])
+    assert.deepEqual(result.pages.map(page => page.footer ?? null), [null, "i", "1", "2"])
+    const print = await browser.newPage()
+    try {
+      await print.setContent(result.snapshot.html)
+      const { completePdf } = await nodeLibrary()
+      const pdf = await PDFDocument.load(await completePdf(await print.pdf({ preferCSSPageSize: true }), result.snapshot))
+      assert.equal(pdf.getPageCount(), 4)
+      assert.ok(Math.abs(pdf.getPage(3).getWidth() * 25.4 / 72 - 297) < .5)
+      const first = pdf.catalog.lookup(PDFName.of("Outlines"), PDFDict).lookup(PDFName.of("First"), PDFDict)
+      assert.equal(first.lookup(PDFName.of("Dest"), PDFArray).get(0)?.toString(), pdf.getPage(2).ref.toString())
+      const next = first.lookup(PDFName.of("Next"), PDFDict)
+      assert.equal(next.lookup(PDFName.of("Dest"), PDFArray).get(0)?.toString(), pdf.getPage(3).ref.toString())
+      assert.ok(pdf.catalog.has(PDFName.of("PageLabels")))
+    } finally { await print.close() }
+  })
+
+  it("combines a name transition with a side break and styles the inserted blank page", async () => {
+    const result = await render({ source: '<p id="a">A</p><p id="b">B</p><p id="c">C</p>',
+      css: '@page{size:80mm 100mm;margin:8mm}@page wide{size:140mm 80mm}' +
+        '@page:blank{margin:0}#b{page:wide;break-before:right}p{margin:0}' })
+    assert.deepEqual(result.report.diagnostics.blankPages, [2])
+    assert.deepEqual(result.pages.map(page => page.ids), [["a"], [], ["b"], ["c"]])
+    assert.deepEqual(result.pages.map(page => page.name), ["", "", "wide", ""])
+    assert.equal(result.report.diagnostics.pageGeometry.pages![1]!.margins.top, 0)
+    assert.equal(result.report.diagnostics.pageGeometry.pages![1]!.width, 80)
+  })
+
+  it("keeps blank pages inside the ancestor page type but outside sibling page groups", async () => {
+    // Inspired by WeasyPrint test_page_groups_blank_inside / test_page_groups_blank_outside.
+    for (const target of ["div", "p"]) {
+      const result = await render({ source: '<div><p>One</p><p>Two</p></div>',
+        css: `@page{size:100mm;margin:5mm}@page small{size:50mm}${target}{page:small}p{break-before:right}` })
+      assert.deepEqual(result.report.diagnostics.pageGeometry.pages!.map(page => page.width),
+        target === "div" ? [50, 50, 50] : [50, 100, 50])
+    }
+  })
+
+  it("continues long lists and tables on their named pages without losing content", async () => {
+    const rows = Array.from({ length: 55 }, (_, index) => `<tr><td>ROW_${index}_END</td><td>${"wide cell ".repeat(6)}</td></tr>`).join("")
+    const items = Array.from({ length: 20 }, (_, index) => `<li>ITEM_${index}_END ${"continued list ".repeat(6)}</li>`).join("")
+    const result = await render({ source: `<ol start="7">${items}</ol><table><thead><tr><th>HEAD</th><th>Description</th></tr></thead><tbody>${rows}</tbody></table><p id="end">END</p>`,
+      css: '@page{size:90mm 100mm;margin:10mm}@page wide{size:150mm 100mm;margin:8mm}' +
+        'body{font:12px/1.4 sans-serif}table{page:wide;width:100%;border-collapse:collapse}td,th{border:1px solid;padding:4px}ol{margin:0;padding-left:20px}' })
+    assert.ok(result.pages.length > 5)
+    assert.ok(result.pages.every(page => page.overflow <= 1))
+    const text = result.pages.map(page => page.text).join("")
+    for (let index = 0; index < 55; index++) assert.equal(text.split(`ROW_${index}_END`).length, 2)
+    for (let index = 0; index < 20; index++) assert.equal(text.split(`ITEM_${index}_END`).length, 2)
+    assert.ok(result.pages.filter(page => page.name === "wide").length >= 2)
+    assert.ok(result.pages.filter(page => page.name === "wide").every(page => page.text?.includes("HEAD")))
+    assert.equal(result.pages.at(-1)!.name, "")
+    assert.deepEqual(result.pages.at(-1)!.ids, ["end"])
+  })
+
+  it("exports mixed-size native pages without HTML templates and rejects invalid named geometry", async () => {
+    const { renderPdf } = await nodeLibrary()
+    const output = await renderPdf({ html: '<p>A</p><p class="wide">B</p><p>C</p>',
+      css: '@page{size:A5;margin:12mm}@page wide{size:A4 landscape;margin:20mm}.wide{page:wide}'
+    }, { executablePath: await chromiumExecutable() })
+    const pdf = await PDFDocument.load(output.bytes)
+    assert.equal(pdf.getPageCount(), 3)
+    for (const [index, expected] of [[0, 148], [1, 297], [2, 148]]) {
+      assert.ok(Math.abs(pdf.getPage(index!).getWidth() * 25.4 / 72 - expected!) < .5)
+    }
+    await assert.rejects(render({ source: '<p style="page:bad">Invalid</p>',
+      css: '@page bad{size:20mm 30mm;margin:20mm}' }), /没有有效的正文区域/)
+    const covered = await render({ source: '<p style="page:cover">Cover</p>',
+      css: '@page{size:A5}@page:first{margin:100mm}@page cover{margin:0}' })
+    assert.equal(covered.report.pageCount, 1)
+    assert.equal(covered.report.diagnostics.pageGeometry.pages![0]!.margins.left, 0)
+  })
+
+  it("scopes footnote separators to their named page while inheriting other area styles", async () => {
+    const result = await render({ source: '<p>A<span class="note">Note A</span></p>' +
+      '<p class="wide">B<span class="note">Note B</span></p><p>C<span class="note">Note C</span></p>',
+      css: '@page{size:90mm 110mm;margin:10mm;@footnote{border-top:1px solid black;padding-top:3mm}}' +
+        '@page wide{size:140mm 90mm;@footnote{border-top:3px solid red}}.wide{page:wide}.note{float:footnote}' })
+    assert.deepEqual(result.pages.map(page => page.footnotes.border), ["1px", "3px", "1px"])
+    assert.ok(result.pages.every(page => Math.abs(parseFloat(page.footnotes.padding) - 3 * 96 / 25.4) < .1))
+    assert.equal(result.report.diagnostics.footnotes.placed, 3)
+  })
+
+  it("paints named page backgrounds and keeps footnote continuations off forced blanks", async () => {
+    const result = await render({ source: '<p>A<span class="note">' + "Long footnote text. ".repeat(150) +
+      '</span></p><p class="wide" id="next">B</p>',
+      css: '@page{size:90mm 110mm;margin:10mm;@footnote{max-height:30%}}' +
+        '@page wide{size:140mm 90mm;background-color:rgb(220,230,240)}' +
+        '.wide{page:wide;break-before:right}.note{float:footnote}body{font:12px/1.4 sans-serif}' })
+    assert.ok(result.report.diagnostics.footnotes.continuationCount > 0)
+    assert.deepEqual(result.report.diagnostics.blankPages, [2])
+    assert.equal(result.pages[1]!.text, "")
+    assert.equal(result.pages[2]!.background, "rgb(220, 230, 240)")
+    assert.ok(result.report.diagnostics.footnotes.pages.every(note => note.page !== 2))
+  })
 })
