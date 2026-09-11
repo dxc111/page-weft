@@ -8,7 +8,8 @@ import type { PaginationMetrics } from "./metrics.js"
 import type { LayoutElement } from "./layout-element.js"
 import { PageweftError } from "../../errors.js"
 
-import type { PaginationDecision } from "../../pagination-report.js"
+import type { PageLayout, PaginationDecision } from "../../pagination-report.js"
+import type { PageRules } from "./page-rules.js"
 export type { PaginationDecision } from "../../pagination-report.js"
 
 type PageWriterOptions = Readonly<{
@@ -22,6 +23,9 @@ type PageWriterOptions = Readonly<{
   decorationOf: (source: LayoutElement) => string
   limits: Readonly<{ maxPages: number; maxOperations: number; maxLayoutMs: number }>
   footnotes: FootnoteRegistry
+  pageRules: PageRules
+  source: HTMLElement
+  initialPageName: string
 }>
 
 type PathClone = { source: HTMLElement; clone: HTMLElement }
@@ -50,6 +54,10 @@ export class PageWriter {
   pageContent!: HTMLElement
   content!: HTMLElement
   footnoteArea!: HTMLElement
+  readonly pageRules: PageRules
+  readonly source: HTMLElement
+  readonly pageLayouts: PageLayout[] = []
+  pageName: string
 
   constructor(options: PageWriterOptions) {
     const { output, request, warnings, decisions, metrics, needsVisualScan, refOf, decorationOf, limits, footnotes } = options
@@ -63,6 +71,9 @@ export class PageWriter {
     this.decorationOf = decorationOf
     this.limits = limits
     this.footnotes = footnotes
+    this.pageRules = options.pageRules
+    this.source = options.source
+    this.pageName = options.initialPageName
     this.serializedPages = []
     this.pages = []
     this.committedSources = new WeakSet()
@@ -74,7 +85,22 @@ export class PageWriter {
     this.addPage()
   }
 
-  addPage({ blank = false }: Readonly<{ blank?: boolean }> = {}) {
+  layoutPage() {
+    const number = Number(this.page.dataset.pageNumber)
+    const { width, height, margins, printName, background, footnoteCss } = this.pageRules.forPage(this.pageName, number, this.page.dataset.pageBlank === "true")
+    this.page.dataset.pageName = this.pageName
+    this.page.style.setProperty("page", printName, "important")
+    const contentWidth = width - margins.left - margins.right
+    const values = { width, height, "content-width": contentWidth, "content-height": height - margins.top - margins.bottom,
+      "margin-top": margins.top, "margin-right": margins.right, "margin-bottom": margins.bottom, "margin-left": margins.left }
+    for (const [name, value] of Object.entries(values)) this.page.style.setProperty(`--h2p-${name}`, `${value}mm`)
+    this.page.style.setProperty("--h2p-background", background)
+    this.page.querySelector<HTMLElement>(".h2p-footnotes")!.style.cssText = footnoteCss
+    this.source.style.setProperty("width", `${contentWidth}mm`, "important")
+    this.pageLayouts[number - 1] = { page: number, name: this.pageName, width, height, margins }
+  }
+
+  addPage({ blank = false, name = this.pageName }: Readonly<{ blank?: boolean; name?: string }> = {}) {
     if (this.page) this.serializeCurrent(true)
     if (this.serializedPages.length >= this.limits.maxPages) {
       throw new Error(`分页超过安全上限 ${this.limits.maxPages} 页`)
@@ -98,12 +124,15 @@ export class PageWriter {
     page.append(pageContent)
     this.output.append(page)
     this.page = page
+    this.pageName = name
+    this.layoutPage()
     this.metrics.pagesCreated += 1
     this.pageContent = pageContent
     this.content = content
     this.footnoteArea = footnoteArea
     this.pathClones = new WeakMap()
     this.items = 0
+    if (blank) return
     const continuation = this.footnotes.placeContinuations(
       this.pendingFootnotes,
       this.footnoteArea,
@@ -136,28 +165,35 @@ export class PageWriter {
     this.pendingBreak = value
   }
 
-  beginElement(breakBefore: string | undefined, source: LayoutElement) {
+  beginElement(breakBefore: string | undefined, source: LayoutElement, name: string, blankName: string) {
     const value = breakBefore ?? this.pendingBreak
     this.pendingBreak = undefined
-    if (!value) return
-    const side = ["right", "recto"].includes(value)
+    const changed = name !== this.pageName
+    if (!value && !changed) return
+    const side = ["right", "recto"].includes(value ?? "")
       ? "right"
-      : ["left", "verso"].includes(value) ? "left" : undefined
-    if (!side) {
-      this.nextPage()
-      return
+      : ["left", "verso"].includes(value ?? "") ? "left" : undefined
+    const number = Number(this.page.dataset.pageNumber) + (this.items > 0 ? 1 : 0)
+    const blank = !!side && (number % 2 === 1 ? "right" : "left") !== side
+    // Choose blank geometry before placing continuations; blanks belong to the enclosing flow.
+    const nextName = blank ? blankName : name
+    if (this.items > 0) this.addPage({ name: nextName, blank })
+    else {
+      this.pageName = nextName
+      if (blank) {
+        this.page.dataset.pageBlank = "true"
+        this.page.classList.add("h2p-page-blank")
+      }
+      this.layoutPage()
     }
-    if (this.items > 0) this.addPage()
-    if (this.page.dataset.pageSide !== side) {
-      this.page.dataset.pageBlank = "true"
-      this.page.classList.add("h2p-page-blank")
+    if (blank) {
       this.recordDecision({
         code: "FORCED_SIDE_BLANK",
         sourceRef: this.refOf(source),
         page: Number(this.page.dataset.pageNumber),
         decision: `insert-blank-for-${side}`
       })
-      this.addPage()
+      this.addPage({ name })
     }
   }
 
@@ -370,6 +406,8 @@ export class PageWriter {
       this.pageContent = this.page.querySelector<HTMLElement>(".h2p-page-content")!
       this.content = this.page.querySelector<HTMLElement>(".h2p-page-body")!
       this.footnoteArea = this.page.querySelector<HTMLElement>(".h2p-footnotes")!
+      this.pageName = this.page.dataset.pageName ?? ""
+      this.layoutPage()
       this.items = 1
     }
   }
@@ -391,6 +429,11 @@ export class PageWriter {
     this.output.replaceChildren(template.content)
     this.pages = [...this.output.children]
       .filter((page): page is HTMLElement => page instanceof HTMLElement)
+    this.pageLayouts.length = this.pages.length
+    const sheetStyle = document.createElement("style")
+    sheetStyle.dataset.pageweftSheets = ""
+    sheetStyle.textContent = this.pageRules.printCss()
+    document.head.append(sheetStyle)
     const containers = new Map<string, HTMLElement[]>()
     for (const fragment of this.output.querySelectorAll<HTMLElement>("[data-h2p-container-fragment]")) {
       const ref = fragment.dataset.h2pSourceRef ?? "source-unknown"

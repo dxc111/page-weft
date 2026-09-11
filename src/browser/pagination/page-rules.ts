@@ -204,7 +204,3 @@ export const createPageRules = (request: RenderRequest, sheet: CSSStyleSheet | n
 }
 
 export type PageRules = ReturnType<typeof createPageRules>
-
-// Keep the existing style installer working until it adopts per-page resolution.
-export const resolvePageGeometry = (request: RenderRequest, sheet: CSSStyleSheet | null) =>
-  createPageRules(request, sheet, new Map()).geometry

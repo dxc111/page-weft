@@ -37,7 +37,7 @@ describe("footnote CSS translation", () => {
     assert.match(result.css, /--h2p-footnote-policy: line !important/)
   })
 
-  it("extracts page footnote area declarations and ignores float bottom", () => {
+  it("preserves page-scoped footnote areas for the named-page cascade", () => {
     const input = `@page { margin: 10mm; @footnote {
       float: bottom;
       max-height: 35%;
@@ -45,10 +45,7 @@ describe("footnote CSS translation", () => {
     } }`
     const result = translateFootnoteCss(input)
 
-    assert.ok(!result.css.includes("@footnote"))
-    assert.ok(result.css.includes("@page"))
-    assert.match(result.areaCss, /max-height: 35%/)
-    assert.match(result.areaCss, /border-top: 2px solid navy/)
-    assert.ok(!result.areaCss.includes("float: bottom"))
+    assert.equal(result.css, input)
+    assert.equal(result.areaCss, "", "page-scoped styles must not leak into a global area rule")
   })
 })

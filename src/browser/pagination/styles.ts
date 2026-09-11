@@ -1,49 +1,41 @@
 import type { RenderRequest } from "../../contract.js"
 import { usePrintMedia } from "./print-media.js"
-import { resolvePageGeometry } from "./page-rules.js"
+import { createPageRules } from "./page-rules.js"
+import { normalizePageSelectors } from "./page-selectors.js"
 
 export const installStyles = (request: RenderRequest, sourceCss: string, footnoteAreaCss: string) => {
   const sourceStyle = document.createElement("style")
   sourceStyle.dataset.h2pSourceStyle = ""
-  sourceStyle.textContent = sourceCss
+  const normalized = normalizePageSelectors(sourceCss)
+  sourceStyle.textContent = normalized.css
   document.head.append(sourceStyle)
   usePrintMedia(sourceStyle.sheet)
-  const geometry = resolvePageGeometry(request, sourceStyle.sheet)
-  const { width, height, margins, firstPageMargins } = geometry
+  const pageRules = createPageRules(request, sourceStyle.sheet, normalized.definitions)
+  const { width, height, margins } = pageRules.geometry
   const contentWidth = width - margins.left - margins.right
   const contentHeight = height - margins.top - margins.bottom
-  const firstContentWidth = firstPageMargins
-    ? width - firstPageMargins.left - firstPageMargins.right
-    : contentWidth
-  const firstContentHeight = firstPageMargins
-    ? height - firstPageMargins.top - firstPageMargins.bottom
-    : contentHeight
   const style = document.createElement("style")
   style.textContent = `@page {
   size: ${width}mm ${height}mm;
   margin: ${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm;
 }
-${firstPageMargins ? `@page:first {
-  size: ${width}mm ${height}mm;
-  margin: ${firstPageMargins.top}mm ${firstPageMargins.right}mm ${firstPageMargins.bottom}mm ${firstPageMargins.left}mm;
-}` : ""}
-html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
+html, body { margin: 0 !important; padding: 0 !important; background: transparent !important; }
 .h2p-source {
   position: absolute !important; left: -100000px !important; top: 0 !important;
   width: ${contentWidth}mm !important; visibility: hidden !important;
 }
 .h2p-output { margin: 0 !important; padding: 0 !important; contain: layout style; }
 .h2p-page {
-  width: ${contentWidth}mm !important; height: ${contentHeight}mm !important;
+  width: var(--h2p-content-width, ${contentWidth}mm) !important;
+  height: var(--h2p-content-height, ${contentHeight}mm) !important;
   margin: 0 !important; padding: 0 !important;
   position: relative !important;
   display: block !important; overflow: hidden !important; box-sizing: border-box !important;
-  background: white !important; break-after: auto !important;
+  background: transparent !important; break-after: auto !important;
   contain: layout style paint !important;
 }
-${firstPageMargins ? `.h2p-page[data-page-number="1"] {
-  width: ${firstContentWidth}mm !important; height: ${firstContentHeight}mm !important;
-}` : ""}
+/* Only the generated sheet chooses the native print page; descendants already have final breaks. */
+.h2p-page * { page: auto !important; }
 .h2p-page-complete { break-after: page !important; }
 .h2p-page-content {
   width: 100% !important; height: 100% !important; min-width: 0 !important;
@@ -103,5 +95,5 @@ tr { break-inside: avoid !important; }
 ${footnoteAreaCss ? `.h2p-footnotes { ${footnoteAreaCss} }` : ""}
 `
   document.head.append(style)
-  return geometry
+  return pageRules
 }

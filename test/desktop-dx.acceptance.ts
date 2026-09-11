@@ -154,7 +154,8 @@ describe("desktop document contract", () => {
       const first = root.lookup(PDFName.of("First"), PDFDict)
       assert.equal(first.lookup(PDFName.of("Title"), PDFHexString).decodeText(), "Project")
       assert.equal(first.lookup(PDFName.of("First"), PDFDict).lookup(PDFName.of("Title"), PDFHexString).decodeText(), "Child")
-      await assert.rejects(completePdf(bytes, { ...snapshot.print, pageCount: 3 }),
+      await assert.rejects(completePdf(bytes, { ...snapshot.print, pageCount: 3,
+        pageSizes: [...snapshot.print.pageSizes!, snapshot.print.pageSizes![0]!] }),
         (error) => error instanceof PageweftError && error.code === "RENDER_FAILED")
     } finally { await printPage.close() }
   })

@@ -53,7 +53,7 @@ export const collectPaginationReport = (writer: PageWriter, pageGeometry: PageGe
       : warnings,
     diagnostics: {
       sourceHeight,
-      pageGeometry,
+      pageGeometry: { ...pageGeometry, pages: writer.pageLayouts },
       pageHeight: writer.pages[0]?.querySelector<HTMLElement>(".h2p-page-content")?.clientHeight ?? 0,
       firstPageSide: "right",
       blankPageCount: blankPages.length,

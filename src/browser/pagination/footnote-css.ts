@@ -23,6 +23,10 @@ const extractAreaRules = (css: string) => {
   const masked = syntaxMask(css)
   const ranges: SourceRange[] = []
   const declarations: string[] = []
+  const pages = [...masked.matchAll(/@page\b((?:\\.|[^{}])*)\{/gi)].map(match => {
+    const start = match.index + match[0].length - 1
+    return { start, end: matchingBrace(masked, start) }
+  })
   const pattern = /@footnote\s*\{/gim
   let match: RegExpExecArray | null
   while ((match = pattern.exec(masked))) {
@@ -31,8 +35,13 @@ const extractAreaRules = (css: string) => {
     const opening = masked.indexOf("{", current.index)
     const closing = matchingBrace(masked, opening)
     if (closing < 0) continue
-    ranges.push({ start: current.index, end: closing + 1 })
-    declarations.push(withoutAreaFloat(css.slice(opening + 1, closing)))
+    const content = withoutAreaFloat(css.slice(opening + 1, closing))
+    const inPage = pages.some(page => page.start < current.index && page.end > closing)
+    // The page-rule resolver owns scoped areas, including named-page overrides.
+    if (!inPage) {
+      ranges.push({ start: current.index, end: closing + 1 })
+      declarations.push(content)
+    }
     pattern.lastIndex = closing + 1
   }
   let translated = css

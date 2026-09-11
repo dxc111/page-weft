@@ -88,7 +88,8 @@ const placeElement = (
     writer.commitPath(path)
     return
   }
-  writer.beginElement(forcedBreak(style.breakBefore) ? style.breakBefore : undefined, source)
+  if (style.inFlow) writer.beginElement(forcedBreak(style.breakBefore) ? style.breakBefore : undefined, source,
+    style.pageStart, snapshot.styleOf(source.parentElement!).pageUsed)
   keepTogether(source, path, writer, snapshot)
   const forcedInside = snapshot.hasForcedBreak(source)
   const splittable = canSplitContainer(source, style, snapshot.styleOf, forcedInside)
@@ -178,7 +179,7 @@ export const paginate = async (
     const input = await extensionHost.transformInput({ html: request.html, css: request.css })
     return prepareLayoutSource(request, input, metrics, warnings, decisions, dependencies.prepareSource)
   })
-  const { source, output, snapshot, pageGeometry, footnotes, sourceHeight } = preparedState
+  const { source, output, snapshot, pageGeometry, pageRules, footnotes, sourceHeight } = preparedState
   await extensionHost.observe({ type: "prepared", sourceHeight, pageGeometry })
 
   const writer = new PageWriter({
@@ -191,6 +192,9 @@ export const paginate = async (
     refOf: snapshot.refOf,
     decorationOf: (element) => snapshot.styleOf(element).boxDecorationBreak,
     footnotes,
+    pageRules,
+    source,
+    initialPageName: snapshot.styleOf(source).pageStart,
     limits
   })
   await measure(metrics, "layoutMs", async () => {

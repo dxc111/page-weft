@@ -179,7 +179,8 @@ export const prepareLayoutSource = async (
   const sourceCss = `${prepared.embeddedCss}\n${input.css}`
   const translatedCss = translateFootnoteCss(sourceCss)
   const source = prepared.source
-  const pageGeometry = installStyles(request, translatedCss.css, translatedCss.areaCss)
+  const pageRules = installStyles(request, translatedCss.css, translatedCss.areaCss)
+  const pageGeometry = pageRules.geometry
   if ([...document.styleSheets].some((sheet) => [...sheet.cssRules].some((rule) => rule.type === CSSRule.IMPORT_RULE))) {
     const message = "@import 样式表未包含在输入快照中；请先内联导入的样式"
     if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
@@ -237,5 +238,5 @@ export const prepareLayoutSource = async (
   }
   metrics.geometryReads += 1
   const sourceHeight = source.getBoundingClientRect().height
-  return { source, output, snapshot, pageGeometry, footnotes, sourceHeight }
+  return { source, output, snapshot, pageGeometry, pageRules, footnotes, sourceHeight }
 }
