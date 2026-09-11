@@ -64,8 +64,11 @@ console.log(result.report.diagnostics.pageOverflow.count)
 | `scripts.enabled` | 执行一次输入脚本 | `false` |
 | `scripts.ready` | `"load"` 或 `"signal"` | `"load"` |
 | `scripts.timeoutMs` | 准备阶段时限，1–120000 ms | `5000` |
+| `scripts.nonce` | 宿主 CSP 授权隔离文档脚本使用的当前 nonce | 不设置 |
 | `failurePolicy` | 返回 abort/continue/keep/skip/replace 的宿主函数 | 遇准备失败则终止 |
 | `failurePolicyTimeoutMs` | 每次策略调用的时限，正整数 | `1000` |
+
+宿主使用 nonce 型 CSP 时，可在 `scripts.nonce` 传入当前页面的 nonce。仅当 `scripts.enabled` 为 `true` 时，它会授权隔离准备文档中的脚本；iframe 保持 `allow-scripts` 沙箱，不获得宿主同源权限。nonce 由宿主每次响应生成，不应写死在模板或持久化到文档中；不需要放开主页面的 `unsafe-inline`。
 
 ### 返回值
 

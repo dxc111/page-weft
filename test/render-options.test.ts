@@ -15,6 +15,8 @@ it("normalizes minimal input without relaxing invalid explicit values", () => {
 it("validates run controls and rejects duplicate legacy options", () => {
   assert.equal(parseRenderOptions({ timeoutMs: 0 }).timeoutMs, 0)
   assert.equal(parseHeadlessOptions({ timeoutMs: 0 }).timeoutMs, 0)
+  assert.equal(parseRenderOptions({ scripts: { enabled: true, nonce: 'host-nonce' } }).scripts?.nonce, 'host-nonce')
+  assert.throws(() => parseRenderOptions({ scripts: { nonce: '' } }), InputError)
   for (const timeoutMs of [-1, NaN, Infinity, 0.5, 2 ** 31]) {
     assert.throws(() => parseRenderOptions({ timeoutMs }), InputError)
   }

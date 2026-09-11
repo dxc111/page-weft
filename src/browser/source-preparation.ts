@@ -7,6 +7,7 @@ export type ScriptExecutionOptions = Readonly<{
   enabled?: boolean
   ready?: "load" | "signal"
   timeoutMs?: number
+  nonce?: string
 }>
 
 export type PreparationFailure = Readonly<{
@@ -153,7 +154,12 @@ export const prepareSourceHtml = async (
     }
     window.addEventListener("message", receive)
   })
-  frame.srcdoc = preparationDocument(html, token, options, baseUrl)
+  const prepared = preparationDocument(html, token, options, baseUrl)
+  if (options.nonce) {
+    const source = new DOMParser().parseFromString(prepared, 'text/html')
+    source.querySelectorAll('script').forEach(script => script.setAttribute('nonce', options.nonce!))
+    frame.srcdoc = `<!doctype html>${source.documentElement.outerHTML}`
+  } else frame.srcdoc = prepared
   document.body.append(frame)
   try {
     return await (signal ? abortable(signal, () => result) : result)
