@@ -1,4 +1,5 @@
 import type { PaginatedViewRequest, RenderOptions } from "../../../src/index.js"
+import { electricityExample } from './electricity-example.js'
 import { featureExamples } from "./feature-examples.js"
 import namedReport from "./samples/named-report.html?raw"
 import numberedReport from "./samples/numbered-report.html?raw"
@@ -112,6 +113,7 @@ table { font-size: 13px; }
 .book section > p { margin: 16px 0; }
 .excerpt-end { color: #687b77; text-align: center; }`, toc: true, marginMm: 22 }
   },
+  electricityExample,
   {
     id: "table", title: "HTTP 状态码速查", summary: "技术参考 · IANA 数据",
     category: "业务文档", features: ["长表格", "重复表头", "外部链接"],
