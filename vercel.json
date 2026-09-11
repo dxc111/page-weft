@@ -3,13 +3,19 @@
   "framework": null,
   "buildCommand": "pnpm run build:docs",
   "outputDirectory": "docs/dist/public",
-  "functions": { "api/source.ts": { "maxDuration": 30 } },
+  "functions": {
+    "api/source.ts": { "maxDuration": 30 },
+    "api/index.ts": { "includeFiles": "docs/dist/public/index.html" }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/index" },
+    { "source": "/index.html", "destination": "/api/index" }
+  ],
   "headers": [{
     "source": "/(.*)",
     "headers": [
       { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "Referrer-Policy", "value": "no-referrer" },
-      { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: blob: https: http:; font-src 'self' data: https: http:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" }
+      { "key": "Referrer-Policy", "value": "no-referrer" }
     ]
   }]
 }

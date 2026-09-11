@@ -7,6 +7,7 @@ storybook-static/
 artifacts/
 output/
 tmp/
+.tmp/
 *.pdf
 .DS_Store
 .env*

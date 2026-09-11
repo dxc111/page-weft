@@ -82,7 +82,9 @@ pnpm dlx vercel deploy --prod
 
 本站不在 Vercel 内启动 Chromium；排版预览在访问者浏览器中完成，Node / CLI PDF 导出仍在开发者自己的环境执行。网址导入受 Vercel 平台的函数时长与响应大小约束，超大网页可改为粘贴 HTML，或部署独立 Node 服务。
 
-发布后匿名检查首页、全部示例、`/api/source?url=https%3A%2F%2Fexample.com` 和 `/downloads/pageweft.tgz`。GitHub 仓库保持私有，生产站点提供公开访问。
+首页和 `/index.html` 经 `api/index.ts` 返回，每次响应生成与 HTML 一致的 CSP nonce，并禁止共享缓存；静态资源与安装包继续由 CDN 提供。输入脚本仍在隔离 iframe 中执行，不需要放开主页面的 `unsafe-inline`。
+
+发布后匿名检查首页、全部示例（包括动态周报和缺图处理）、`/api/source?url=https%3A%2F%2Fexample.com` 和 `/downloads/pageweft.tgz`。GitHub 仓库保持私有，生产站点提供公开访问。
 
 ## 代理网络中的域名解析
 
