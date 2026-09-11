@@ -24,6 +24,9 @@ export const syntaxMask = (css: string) => {
     } else if (character === '"' || character === "'") {
       masked[index] = " "
       quote = character
+    } else if (character === "\\") {
+      // An escaped quote or brace in an identifier is not CSS syntax.
+      if (index + 1 < css.length) index += 1
     }
   }
   return masked.join("")
@@ -32,6 +35,7 @@ export const syntaxMask = (css: string) => {
 export const matchingBrace = (masked: string, opening: number) => {
   let depth = 1
   for (let index = opening + 1; index < masked.length; index += 1) {
+    if (masked[index] === "\\") { index += 1; continue }
     if (masked[index] === "{") depth += 1
     if (masked[index] === "}") depth -= 1
     if (depth === 0) return index
