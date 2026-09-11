@@ -118,23 +118,37 @@ export const preferredBreak = (map: TextMap, startIndex: number, endIndex: numbe
 }
 
 const lineCount = (
+  source: HTMLElement,
   map: TextMap,
   startIndex: number,
   endIndex: number,
-  metrics: PaginationMetrics
+  writer: PageWriter,
+  nextPage = false
 ) => {
-  const range = document.createRange()
-  const from = positionAt(map, map.boundaries[startIndex]!)
-  const to = positionAt(map, map.boundaries[endIndex]!)
-  range.setStart(from.node, from.offset)
-  range.setEnd(to.node, to.offset)
-  const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
-  metrics.geometryReads += rects.length
-  return rects.reduce((lines, rect) => {
-    if (lines.some((top) => Math.abs(top - rect.top) < 0.75)) return lines
-    lines.push(rect.top)
-    return lines
-  }, [] as number[]).length
+  const piece = fragment(source, map, map.boundaries[startIndex]!, map.boundaries[endIndex]!)
+  const width = writer.source.style.getPropertyValue("width")
+  const priority = writer.source.style.getPropertyPriority("width")
+  // A source range keeps its old line positions. The same suffix can occupy fewer
+  // lines when it starts at the next page's left edge (or on a wider named page).
+  if (nextPage) {
+    const page = writer.pageRules.forPage(writer.pageName, Number(writer.page.dataset.pageNumber) + 1, false)
+    writer.source.style.setProperty("width", `${page.width - page.margins.left - page.margins.right}mm`, "important")
+  }
+  source.replaceWith(piece)
+  try {
+    const range = document.createRange()
+    range.selectNodeContents(piece)
+    const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
+    writer.metrics.geometryReads += rects.length
+    return rects.reduce((lines, rect) => {
+      if (lines.some((top) => Math.abs(top - rect.top) < 0.75)) return lines
+      lines.push(rect.top)
+      return lines
+    }, [] as number[]).length
+  } finally {
+    piece.replaceWith(source)
+    if (nextPage) writer.source.style.setProperty("width", width, priority)
+  }
 }
 
 const lineTopAt = (map: TextMap, index: number, metrics: PaginationMetrics) => {
@@ -178,6 +192,7 @@ const linePolicyBreak = (
 }
 
 function* applyLineRules(
+  source: HTMLElement,
   map: TextMap,
   startIndex: number,
   endIndex: number,
@@ -187,33 +202,42 @@ function* applyLineRules(
   if (endIndex === map.boundaries.length - 1) return endIndex
   const orphans = Math.max(1, Number.parseInt(lineRules.orphans ?? "", 10) || 2)
   const widows = Math.max(1, Number.parseInt(lineRules.widows ?? "", 10) || 2)
-  const currentLines = lineCount(map, startIndex, endIndex, writer.metrics)
+  const currentLines = lineCount(source, map, startIndex, endIndex, writer)
   yield
   if (currentLines < orphans && writer.items > 0) {
     return startIndex
   }
-  const remainingLines = lineCount(map, endIndex, map.boundaries.length - 1, writer.metrics)
+  let remainingLines = lineCount(source, map, endIndex, map.boundaries.length - 1, writer, true)
   yield
-  if (remainingLines >= widows) {
-    return endIndex
-  }
-
-  let low = startIndex + 1
-  let high = endIndex - 1
-  let best = startIndex
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2)
-    const lines = lineCount(map, middle, map.boundaries.length - 1, writer.metrics)
+  let best = endIndex
+  let keptLines = currentLines
+  while (remainingLines < widows) {
+    // Move a whole line, not just enough characters to manufacture a short extra
+    // line on the next page. Preserve the paragraph's natural wrapping.
+    keptLines -= 1
+    if (keptLines < orphans && writer.items > 0) return startIndex
+    if (keptLines < 1) return endIndex // Relax only when an empty page cannot satisfy both rules.
+    let low = startIndex + 1
+    let high = best - 1
+    best = startIndex
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2)
+      const lines = lineCount(source, map, startIndex, middle, writer)
+      yield
+      if (lines <= keptLines) {
+        best = middle
+        low = middle + 1
+      } else high = middle - 1
+    }
+    if (best <= startIndex) return writer.items > 0 ? startIndex : endIndex
+    best = preferredBreak(map, startIndex, best)
+    keptLines = lineCount(source, map, startIndex, best, writer)
     yield
-    if (lines >= widows) {
-      best = middle
-      low = middle + 1
-    } else high = middle - 1
+    if (keptLines < orphans && writer.items > 0) return startIndex
+    remainingLines = lineCount(source, map, best, map.boundaries.length - 1, writer, true)
+    yield
   }
-  if (best <= startIndex || writer.items === 0) return best > startIndex ? best : endIndex
-  const bestLines = lineCount(map, startIndex, best, writer.metrics)
-  yield
-  return bestLines >= orphans ? best : endIndex
+  return best
 }
 
 function* bestEndForPage(
@@ -243,7 +267,7 @@ function* bestEndForPage(
   // A complete remainder needs no break preference or widow adjustment.
   if (best === map.boundaries.length - 1) return best
   const preferred = preferredBreak(map, startIndex, best)
-  const ruled = yield* applyLineRules(map, startIndex, preferred, writer, lineRules)
+  const ruled = yield* applyLineRules(source, map, startIndex, preferred, writer, lineRules)
   return linePolicyBreak(source, map, startIndex, ruled, writer)
 }
 
