@@ -23,7 +23,8 @@ export default defineConfig([
     dts: true,
     sourcemap: true,
     splitting: false,
-    clean: true
+    clean: true,
+    esbuildPlugins: [runtimeSourcePlugin()]
   },
   {
     entry: {
