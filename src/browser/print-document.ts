@@ -22,7 +22,7 @@ export const createPrintDocument = (source: Document, report: PaginationReport, 
     clone.head.prepend(base)
   }
   const outline = freezeEntries(report.outline ?? (tocOutline ? report.toc?.entries ?? [] : []))
-  const targets = flattenToc(outline).map(({ id }) => {
+  const targets = [...new Set(flattenToc(outline).map(({ id }) => id))].map(id => {
     const node = source.getElementById(id)!
     const page = node.closest<HTMLElement>(".h2p-page")!
     const rect = node.getBoundingClientRect()

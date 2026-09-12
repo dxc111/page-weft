@@ -123,6 +123,24 @@ describe("named pages", () => {
     } finally { await print.close() }
   })
 
+  it("keeps repeated author links as separate bookmarks sharing one physical target", async () => {
+    const result = await render({ source: '<nav role="doc-toc"><ol><li><a href="#chapter">First entry</a></li>' +
+      '<li><a href="#chapter">Read again</a></li></ol></nav><h1 id="chapter">Chapter</h1>', toc: true })
+    assert.deepEqual(result.snapshot.outline.map(entry => entry.title), ['First entry', 'Read again'])
+    assert.equal(result.snapshot.targets.length, 1)
+    assert.equal(result.snapshot.targets[0]!.id, 'chapter')
+    const print = await browser.newPage()
+    try {
+      await print.setContent(result.snapshot.html)
+      const { completePdf } = await nodeLibrary()
+      const pdf = await PDFDocument.load(await completePdf(await print.pdf({ preferCSSPageSize: true }), result.snapshot))
+      const first = pdf.catalog.lookup(PDFName.of('Outlines'), PDFDict).lookup(PDFName.of('First'), PDFDict)
+      const second = first.lookup(PDFName.of('Next'), PDFDict)
+      assert.equal(first.lookup(PDFName.of('Dest'), PDFArray).toString(), second.lookup(PDFName.of('Dest'), PDFArray).toString())
+      assert.equal(second.has(PDFName.of('Next')), false)
+    } finally { await print.close() }
+  })
+
   it("combines a name transition with a side break and styles the inserted blank page", async () => {
     const result = await render({ source: '<p id="a">A</p><p id="b">B</p><p id="c">C</p>',
       css: '@page{size:80mm 100mm;margin:8mm}@page wide{size:140mm 80mm}' +
