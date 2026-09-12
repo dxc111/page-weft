@@ -15,7 +15,7 @@ import {
 } from "../browser/source-preparation.js"
 import { findChromiumExecutable } from "./chromium.js"
 import { restoreTocError } from "../toc.js"
-import { addTocOutline } from "./toc-outline.js"
+import { addPdfMetadata } from "./print-metadata.js"
 import { RenderTask } from "../render-task.js"
 import { snapshotExpression } from "../browser/snapshot.js"
 import { parseHeadlessOptions, type HeadlessPdfOptions } from "../render-options.js"
@@ -247,7 +247,8 @@ export const renderPdf = async (
     }))
     const outline = report.outline ?? (request.outline === false ? undefined : report.toc?.entries)
     if (outline?.length || report.pageLabels || report.diagnostics.pageGeometry.pages) {
-      bytes = await task.wait(() => addTocOutline(bytes, page, { entries: outline ?? [], passes: report.toc?.passes ?? 1 }, report.pageCount, report.diagnostics.pageGeometry, report.pageLabels))
+      bytes = await task.wait(() => addPdfMetadata(bytes, page, { outline: outline ?? [], pageCount: report.pageCount,
+        geometry: report.diagnostics.pageGeometry, pageLabels: report.pageLabels }))
     }
     await context.close()
     task.check()

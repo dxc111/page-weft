@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { after, before, describe, it } from "node:test"
 import puppeteer, { type Browser, type Page } from "puppeteer-core"
-import { PDFArray, PDFDict, PDFDocument, PDFName } from "pdf-lib"
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber } from "pdf-lib"
 import type { PaginatedViewRequest } from "../src/index.js"
 import { chromiumExecutable } from "./support/chromium.js"
 import { nodeLibrary } from "./support/library.js"
@@ -139,6 +139,59 @@ describe("named pages", () => {
       assert.equal(first.lookup(PDFName.of('Dest'), PDFArray).toString(), second.lookup(PDFName.of('Dest'), PDFArray).toString())
       assert.equal(second.has(PDFName.of('Next')), false)
     } finally { await print.close() }
+  })
+
+  it("uses physical sheet coordinates in both preview and headless PDF metadata", async () => {
+    const { completePdf, renderPdf } = await nodeLibrary()
+    for (const templates of [false, true]) {
+      const input: PaginatedViewRequest = {
+        source: '<section id="one"><h1 id="a">A</h1></section><section id="two"><h1 id="b">B</h1></section>' +
+          '<section id="three"><h1 id="c">C</h1></section>',
+        css: '@page{size:A5;margin:10mm}@page:first{margin-top:12mm;margin-left:13mm}' +
+          '@page:left{margin-top:15mm;margin-left:16mm}@page wide:right{size:A4 landscape;margin-top:18mm;margin-left:19mm}' +
+          'section{padding:3mm 4mm}#three{page:wide}h1{margin:0}',
+        outline: true,
+        sections: [{ from: '#one', numbering: { style: 'lower-roman' } }, { from: '#two' },
+          { from: '#three', numbering: { prefix: 'A-', start: 1 } }],
+        ...(templates ? { pageTemplate: { footer: '<span data-pageweft-page></span>' } } : {})
+      }
+      const result = await render(input)
+      assert.equal(result.report.pageCount, 3)
+      assert.deepEqual(result.snapshot.pageLabels!.map(label => label.label), ['i', 'ii', 'A-1'])
+      const expected = [[17, 15], [20, 18], [23, 21]]
+      result.snapshot.targets.forEach((target, index) => {
+        assert.equal(target.page, index + 1)
+        assert.ok(Math.abs(target.xMm - expected[index]![0]!) < .1)
+        assert.ok(Math.abs(target.yMm - expected[index]![1]!) < .1)
+      })
+      assert.equal(result.snapshot.targets.length, 3)
+      const print = await browser.newPage()
+      try {
+        await print.setContent(result.snapshot.html)
+        const preview = await completePdf(await print.pdf({ preferCSSPageSize: true }), result.snapshot)
+        const { source, ...settings } = input
+        const headless = await renderPdf({ html: String(source), ...settings }, { executablePath: await chromiumExecutable() })
+        for (const bytes of [preview, headless.bytes]) {
+          const pdf = await PDFDocument.load(bytes)
+          let entry = pdf.catalog.lookup(PDFName.of('Outlines'), PDFDict).lookup(PDFName.of('First'), PDFDict)
+          assert.equal(pdf.getPageCount(), 3)
+          for (let index = 0; index < 3; index++) {
+            const sheet = pdf.getPage(index)
+            assert.ok(Math.abs(sheet.getWidth() * 25.4 / 72 - (index === 2 ? 297 : 148)) < .5)
+            assert.ok(Math.abs(sheet.getHeight() * 25.4 / 72 - 210) < .5)
+            const dest = entry.lookup(PDFName.of('Dest'), PDFArray)
+            assert.equal(dest.get(0)!.toString(), sheet.ref.toString())
+            assert.ok(Math.abs(dest.lookup(2, PDFNumber).asNumber() * 25.4 / 72 - expected[index]![0]!) < .5)
+            assert.ok(Math.abs((sheet.getHeight() - dest.lookup(3, PDFNumber).asNumber()) * 25.4 / 72 - expected[index]![1]!) < .5)
+            if (index < 2) entry = entry.lookup(PDFName.of('Next'), PDFDict)
+          }
+          const labels = pdf.catalog.lookup(PDFName.of('PageLabels'), PDFDict).lookup(PDFName.of('Nums'), PDFArray)
+          assert.equal(labels.size(), 6)
+          assert.deepEqual([1, 3, 5].map(index => labels.lookup(index, PDFDict).get(PDFName.of('P'))!.toString()),
+            ['<FEFF0069>', '<FEFF00690069>', '<FEFF0041002D0031>'])
+        }
+      } finally { await print.close() }
+    }
   })
 
   it("combines a name transition with a side break and styles the inserted blank page", async () => {
