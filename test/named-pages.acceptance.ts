@@ -194,6 +194,39 @@ describe("named pages", () => {
     }
   })
 
+  it("includes author page borders in preview and headless PDF bookmark positions", async () => {
+    const { completePdf, renderPdf } = await nodeLibrary()
+    const expected = { x: 10 + 8 * 25.4 / 96, y: 10 + 4 * 25.4 / 96 }
+    for (const templates of [false, true]) {
+      const input: PaginatedViewRequest = {
+        source: '<h1 id="target">Target</h1>', outline: true,
+        css: '@page{size:A5;margin:10mm}h1{margin:0}section{border-left:8px solid red;border-top:4px solid red}',
+        ...(templates ? { pageTemplate: { footer: 'Footer' } } : {})
+      }
+      const result = await render(input)
+      const target = result.snapshot.targets[0]!
+      assert.ok(Math.abs(target.xMm - expected.x) < .1, `bookmark x: ${target.xMm}, expected ${expected.x}`)
+      assert.ok(Math.abs(target.yMm - expected.y) < .1, `bookmark y: ${target.yMm}, expected ${expected.y}`)
+      const print = await browser.newPage()
+      try {
+        await print.setContent(result.snapshot.html)
+        const preview = await completePdf(await print.pdf({ preferCSSPageSize: true }), result.snapshot)
+        const { source, ...settings } = input
+        const headless = await renderPdf({ html: String(source), ...settings }, { executablePath: await chromiumExecutable() })
+        for (const bytes of [preview, headless.bytes]) {
+          const pdf = await PDFDocument.load(bytes)
+          assert.equal(pdf.getPageCount(), 1)
+          const sheet = pdf.getPage(0)
+          const dest = pdf.catalog.lookup(PDFName.of('Outlines'), PDFDict)
+            .lookup(PDFName.of('First'), PDFDict).lookup(PDFName.of('Dest'), PDFArray)
+          assert.equal(dest.get(0)!.toString(), sheet.ref.toString())
+          assert.ok(Math.abs(dest.lookup(2, PDFNumber).asNumber() * 25.4 / 72 - expected.x) < .1)
+          assert.ok(Math.abs((sheet.getHeight() - dest.lookup(3, PDFNumber).asNumber()) * 25.4 / 72 - expected.y) < .1)
+        }
+      } finally { await print.close() }
+    }
+  })
+
   it("combines a name transition with a side break and styles the inserted blank page", async () => {
     const result = await render({ source: '<p id="a">A</p><p id="b">B</p><p id="c">C</p>',
       css: '@page{size:80mm 100mm;margin:8mm}@page wide{size:140mm 80mm}' +
