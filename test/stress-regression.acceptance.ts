@@ -12,7 +12,7 @@ import { PDFDocument } from "pdf-lib"
 
 // Reuse the independent stress oracle and its minimized inputs in the regular gate.
 const fixtures = cases("https://assets.test", 19, 24301, false).filter(c =>
-  ["footnotes", "discovered-regressions", "page-semantics"].includes(c.family) ||
+  ["footnotes", "discovered-regressions", "page-semantics", "placement"].includes(c.family) ||
   /^edge-(148|210)-paragraph-[12]$/.test(c.id) || c.id === "seed-24319")
 
 describe("stress regressions", () => {
@@ -54,6 +54,7 @@ describe("stress regressions", () => {
       assert.deepEqual(defects, [], JSON.stringify(result.findings))
       assert.equal(result.report.diagnostics.pageOverflow.count, 0)
       if (fixture.expect?.pages) assert.equal(result.report.pageCount, fixture.expect.pages)
+      if (fixture.expect?.footnotes !== undefined) assert.equal(result.report.diagnostics.footnotes.placed, fixture.expect.footnotes)
       if (fixture.family === "page-semantics") {
         if (fixture.expect?.pageSizes) result.report.diagnostics.pageGeometry.pages!.forEach((layout, i) => {
           for (const margin of Object.values(layout.margins)) assert.ok(Math.abs(margin - (i === 0 ? 10 : 15)) < .01)

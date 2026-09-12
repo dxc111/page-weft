@@ -101,9 +101,10 @@ export function* tablePaginationSteps(
     let candidateEnd = rowIndex + 1
 
     while (candidateEnd <= grid.rows.length) {
-      replaceGridRows(shell, grid, rowIndex, candidateEnd)
-      appendEnd(shell, table, candidateEnd === grid.rows.length)
-      trial.refresh()
+      trial.update(() => {
+        replaceGridRows(shell, grid, rowIndex, candidateEnd)
+        appendEnd(shell, table, candidateEnd === grid.rows.length)
+      })
       if (trial.fits()) {
         acceptedEnd = candidateEnd
         candidateEnd += 1
@@ -130,9 +131,10 @@ export function* tablePaginationSteps(
       rowIndex += 1
       if (!split) writer.forcePlace(table, shell, path, "table row group")
     } else {
-      replaceGridRows(shell, grid, rowIndex, acceptedEnd)
-      appendEnd(shell, table, acceptedEnd === grid.rows.length)
-      trial.refresh()
+      trial.update(() => {
+        replaceGridRows(shell, grid, rowIndex, acceptedEnd)
+        appendEnd(shell, table, acceptedEnd === grid.rows.length)
+      })
       trial.commit()
       rowIndex = acceptedEnd
     }

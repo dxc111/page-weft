@@ -284,31 +284,18 @@ export class PageWriter {
   }
 
   tryPlace(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
-    clone.dataset.h2pSourceRef = this.refOf(source)
-    const targetPath = this.target(path, source)
-    const target = targetPath.parent
-    const mounted = wrapTransformed(source, clone, this.metrics)
-    target.append(mounted.node)
-    mounted.finalize()
-    const footnoteStage = this.startFootnoteStage(mounted.node)
-    if (footnoteStage.allowsCommit() && this.fitsCurrent(source, mounted.node)) {
-      this.items += 1
-      this.metrics.materializedFragments += 1
-      this.commitPath(path)
-      this.commitFootnotes(footnoteStage, source)
+    const trial = this.startTrial(source, clone, path)
+    try {
+      if (!trial.fits()) return false
+      trial.commit()
       return true
-    }
-    footnoteStage.dispose()
-    mounted.node.remove()
-    this.discardEmptyPath(targetPath.created)
-    return false
+    } finally { trial.dispose() }
   }
 
   canFit(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     const trial = this.startTrial(source, clone, path)
-    const fits = trial.fits()
-    trial.dispose()
-    return fits
+    try { return trial.fits() }
+    finally { trial.dispose() }
   }
 
   startTrial(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
@@ -317,27 +304,40 @@ export class PageWriter {
     const target = targetPath.parent
     const mounted = wrapTransformed(source, clone, this.metrics)
     target.append(mounted.node)
-    const footnoteStage = this.startFootnoteStage(mounted.node)
+    let footnoteStage: FootnoteStage | undefined
     let active = true
+    let dirty = true
+    const sync = () => {
+      if (!dirty) return
+      mounted.finalize()
+      if (footnoteStage) footnoteStage.sync(mounted.node)
+      else footnoteStage = this.startFootnoteStage(mounted.node)
+      dirty = false
+    }
     return {
-      fits: () => {
-        mounted.finalize()
-        footnoteStage.sync(mounted.node)
-        return footnoteStage.allowsCommit() && this.fitsCurrent(source, mounted.node)
+      update: (change: () => void) => {
+        dirty = true
+        change()
       },
-      refresh: () => footnoteStage.sync(mounted.node),
+      fits: () => {
+        // Other active trials can change the shared page's footnote reservation.
+        dirty = true
+        sync()
+        return footnoteStage!.allowsCommit() && this.fitsCurrent(source, mounted.node)
+      },
       commit: () => {
         if (!active) return
+        sync()
         active = false
         this.items += 1
         this.metrics.materializedFragments += 1
         this.commitPath(path)
-        this.commitFootnotes(footnoteStage, source)
+        this.commitFootnotes(footnoteStage!, source)
       },
       dispose: () => {
         if (!active) return
         active = false
-        footnoteStage.dispose()
+        footnoteStage?.dispose()
         mounted.node.remove()
         this.discardEmptyPath(targetPath.created)
       }

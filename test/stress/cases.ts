@@ -41,6 +41,11 @@ export function cases(assets: string, count: number, seed: number, hasFont: bool
   folios.input.sections = [{ from: "#cover", numbering: false }, { from: "#contents", numbering: { style: "lower-roman", start: 1 } },
     { from: "#body", numbering: { start: 1 } }, { from: "#appendix", numbering: { start: 1, prefix: "A-" } }]
   result.push(folios)
+  result.push(make("placement-rollback", "placement", t => `<div data-stress-box style="height:120mm"></div><article id="shared">` +
+    `<h2>${t("Keep this heading")}<a role="doc-noteref" href="#shared-note"></a></h2><p>${t(prose.repeat(3))}</p>` +
+    `<table><tbody>${Array.from({ length: 5 }, (_, i) => `<tr><td>${t(prose.repeat(15))}${i === 0 ? '<a role="doc-noteref" href="#cell-note"></a>' : ''}</td><td>${t(`row ${i}`)}</td></tr>`).join("")}</tbody></table></article>` +
+    `<aside id="shared-note" role="doc-footnote"><em>${t(prose.repeat(4))}</em></aside><aside id="cell-note" role="doc-footnote">${t("Cell note")}</aside>`,
+    "aside{footnote-policy:block}", { expect: { footnotes: 2 }, sample: true }))
   const image = (id: string, width = 400, height = 192, delay = 0) =>
     `<img id="image-${id}" data-stress-image="${id}" alt="image ${id}" src="${assets}/image.svg?w=${width}&h=${height}&delay=${delay}&id=${id}">`
   for (const paper of [[148, 210], [210, 297]]) for (const delta of [-2, -1, -.75, -.25, 0, .25, .75, 1, 2]) {
