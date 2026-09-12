@@ -71,6 +71,55 @@ describe("rich table cells and image readiness", () => {
     })
   }
 
+  it("preserves the same table shell contract for ordinary and nested row fragments", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.setContent('<!doctype html><main id="preview"></main>')
+      const bundle = await readFile("dist/index.js", "utf8")
+      for (const nested of [false, true]) {
+        const result = await page.evaluate(async ({ bundle, nested }) => {
+          const url = URL.createObjectURL(new Blob([bundle], { type: "text/javascript" }))
+          const { PaginatedView } = await import(url) as typeof import("../src/index.js")
+          URL.revokeObjectURL(url)
+          const rows = Array.from({ length: 24 }, (_, i) => `<tr id="row-${i}"><td>ROW_${i}_END</td><td>Value</td></tr>`)
+          const table = `<table class="sample" id="table"><caption id="caption">CAPTION</caption>` +
+            '<colgroup id="columns"><col id="column" style="width:60%"><col></colgroup>' +
+            '<thead id="header"><tr><th id="heading">HEAD</th><th>Value</th></tr></thead>' +
+            `<tbody id="body-a">${rows.slice(0, 12).join('')}</tbody><tbody id="body-b">${rows.slice(12).join('')}</tbody>` +
+            '<tfoot id="footer"><tr><td colspan="2">FOOTER</td></tr></tfoot></table>'
+          const view = new PaginatedView(document.querySelector("#preview")!)
+          try {
+            const rendered = await view.render({ source: nested ? `<table><tbody><tr><td>${table}</td></tr></tbody></table>` : table,
+              css: '@page{size:A5;margin:15mm}table{width:100%;table-layout:fixed;border-collapse:collapse}.sample td{height:25mm}.sample caption{caption-side:bottom}th,td{padding:2mm}.sample>tfoot~tbody{color:rgb(160,0,0)}.sample>caption~thead{background-color:rgb(200,220,240)}' })
+            const output = rendered.frame.contentDocument!.querySelector('.h2p-output')!
+            const fragments = [...output.querySelectorAll<HTMLTableElement>('.sample')]
+            const text = output.textContent!
+            return { overflow: rendered.report.diagnostics.pageOverflow.count,
+              fragments: fragments.length, headers: fragments.filter(table => table.tHead).length,
+              finalBodyColor: getComputedStyle(fragments.at(-1)!.tBodies[0]!).color,
+              finalHeadBackground: getComputedStyle(fragments.at(-1)!.tHead!).backgroundColor,
+              caption: fragments.flatMap((table, i) => table.caption ? [i] : []),
+              footer: fragments.flatMap((table, i) => table.tFoot ? [i] : []),
+              ids: [...output.querySelectorAll('[id]')].map(node => node.id),
+              tokens: rows.map((_, i) => text.split(`ROW_${i}_END`).length - 1),
+              placeholders: output.querySelectorAll('[data-h2p-cell-object]').length }
+          } finally { view.destroy() }
+        }, { bundle, nested })
+        assert.equal(result.overflow, 0)
+        assert.ok(result.fragments > 1)
+        assert.equal(result.headers, result.fragments)
+        assert.equal(result.finalBodyColor, nested ? "rgb(160, 0, 0)" : "rgb(0, 0, 0)")
+        assert.equal(result.finalHeadBackground, nested ? "rgb(200, 220, 240)" : "rgba(0, 0, 0, 0)")
+        assert.deepEqual(result.caption, [result.fragments - 1])
+        assert.deepEqual(result.footer, [result.fragments - 1])
+        assert.ok(result.tokens.every(count => count === 1))
+        assert.equal(result.placeholders, 0)
+        assert.deepEqual(result.ids.sort(), ['table', 'caption', 'columns', 'column', 'header', 'heading', 'body-a', 'body-b', 'footer',
+          ...Array.from({ length: 24 }, (_, i) => `row-${i}`)].sort())
+      }
+    } finally { await page.close() }
+  })
+
   it("flows an over-height header once and keeps the bottom caption and footer with the final row", async () => {
     const page = await browser.newPage()
     try {

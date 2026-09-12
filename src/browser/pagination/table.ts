@@ -2,6 +2,7 @@
 import type { PageWriter } from "./page-writer.js"
 import { buildTableGrid, replaceGridRows } from "./table-grid.js"
 import { splitTableRow } from "./table-cell.js"
+import { createTableShell, setTableEnd } from "./table-fragment.js"
 
 const inferredColumns = (table: HTMLTableElement) => {
   if (table.querySelector(":scope > colgroup")) return null
@@ -18,43 +19,6 @@ const inferredColumns = (table: HTMLTableElement) => {
     group.append(col)
   }
   return group
-}
-
-const shellFor = (
-  table: HTMLTableElement,
-  first: boolean,
-  columns: HTMLTableColElement | null
-) => {
-  const shell = table.cloneNode(false) as HTMLTableElement
-  shell.dataset.h2pTableFragment = first ? "first" : "continuation"
-  if (!first) shell.removeAttribute("id")
-
-  for (const child of table.children) {
-    const tag = child.tagName
-    if (tag === "COLGROUP" || (tag === "CAPTION" && first && getComputedStyle(child).captionSide !== "bottom") || tag === "THEAD") {
-      const repeated = child.cloneNode(true) as HTMLElement
-      if (!first) stripRepeatedIds(repeated)
-      shell.append(repeated)
-    }
-  }
-  if (columns) shell.prepend(columns.cloneNode(true))
-  return shell
-}
-
-const appendEnd = (shell: HTMLTableElement, table: HTMLTableElement, last: boolean) => {
-  shell.querySelectorAll(":scope > [data-h2p-table-end]").forEach((node) => node.remove())
-  if (!last) return
-  for (const node of [table.tFoot, table.caption]) {
-    if (!node || (node.tagName === "CAPTION" && getComputedStyle(node).captionSide !== "bottom")) continue
-    const clone = node.cloneNode(true) as HTMLElement
-    clone.dataset.h2pTableEnd = ""
-    shell.append(clone)
-  }
-}
-
-const stripRepeatedIds = (node: HTMLElement) => {
-  node.removeAttribute("id")
-  node.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"))
 }
 
 export const canPaginateTable = (table: HTMLTableElement) =>
@@ -94,7 +58,7 @@ export function* tablePaginationSteps(
 
   while (rowIndex < grid.rows.length) {
     const first = fragmentIndex === 0
-    const shell = shellFor(table, first, columns)
+    const shell = createTableShell(table, first, columns)
     replaceGridRows(shell, grid, rowIndex, rowIndex + 1)
     const trial = writer.startTrial(table, shell, path)
     let acceptedEnd = rowIndex
@@ -103,7 +67,7 @@ export function* tablePaginationSteps(
     while (candidateEnd <= grid.rows.length) {
       trial.update(() => {
         replaceGridRows(shell, grid, rowIndex, candidateEnd)
-        appendEnd(shell, table, candidateEnd === grid.rows.length)
+        setTableEnd(shell, table, candidateEnd === grid.rows.length)
       })
       if (trial.fits()) {
         acceptedEnd = candidateEnd
@@ -121,11 +85,11 @@ export function* tablePaginationSteps(
     if (acceptedEnd === rowIndex) {
       trial.dispose()
       replaceGridRows(shell, grid, rowIndex, rowIndex + 1)
-      appendEnd(shell, table, rowIndex + 1 === grid.rows.length)
+      setTableEnd(shell, table, rowIndex + 1 === grid.rows.length)
       const split = yield* splitTableRow(table, (firstCellPart) => {
-        const part = shellFor(table, first && firstCellPart, columns)
+        const part = createTableShell(table, first && firstCellPart, columns)
         replaceGridRows(part, grid, rowIndex, rowIndex + 1)
-        appendEnd(part, table, rowIndex + 1 === grid.rows.length)
+        setTableEnd(part, table, rowIndex + 1 === grid.rows.length)
         return part
       }, writer, path)
       rowIndex += 1
@@ -133,7 +97,7 @@ export function* tablePaginationSteps(
     } else {
       trial.update(() => {
         replaceGridRows(shell, grid, rowIndex, acceptedEnd)
-        appendEnd(shell, table, acceptedEnd === grid.rows.length)
+        setTableEnd(shell, table, acceptedEnd === grid.rows.length)
       })
       trial.commit()
       rowIndex = acceptedEnd
