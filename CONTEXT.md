@@ -27,3 +27,15 @@ _Avoid_: 错误回调、异常钩子
 **Fallback Fragment**:
 Failure Policy 为一个失败节点返回的声明式、单次使用的替代内容。
 _Avoid_: 错误 DOM、占位组件
+
+**Physical Page**:
+分页结果中按阅读顺序排列的一张纸，包含正文区域及四周边距；位置从第一张开始连续计数，不随章节编号重启。
+_Avoid_: 逻辑页码、正文区域
+
+**Page Label**:
+Physical Page 对读者显示的编号文字，可以使用罗马数字、前缀或章节重启；未编号时为空，但仍保留该 Physical Page。
+_Avoid_: 物理页号、目标位置
+
+**Print Document**:
+已经完成分页、可由宿主直接打印的固定文档，包含逐页纸型、Page Label 与目标位置；不需要重新分页。
+_Avoid_: Source Document、Host Browser Preview

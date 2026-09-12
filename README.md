@@ -101,7 +101,7 @@ toc: {
 
 容器中已有 `a[href="#目标ID"]` 时，按作者目录处理，保留链接文字、排列顺序和嵌套 `ol/ul` 层级，并补上页码。容器中没有链接时才自动收集标题。标题已有 ID 会保留，缺少 ID 时自动生成；`data-pageweft-toc-exclude`、`hidden`、`aria-hidden="true"` 和 CSS 隐藏的标题不进入自动目录。
 
-`result.report.toc` / `output.report.toc` 返回 `{ entries, passes }`。每项包含 `id`、`title`、`level`、`page`、`pageLabel` 和 `children`。**页码是从 1 开始、包含封面和目录的物理 PDF 页号**，暂不跟随自定义 CSS counter、罗马页码或章节重置。目录样式可使用 `[data-pageweft-toc-label]`、`[data-pageweft-toc-leader]`、`[data-pageweft-page-number]`；最后一个属性由引擎管理。
+`result.report.toc` / `output.report.toc` 返回 `{ entries, passes }`。每项包含 `id`、`title`、`level`、`page`、`pageLabel` 和 `children`。`page` 是从 1 开始、包含封面和目录的物理 PDF 页号；`pageLabel` 是目录显示的逻辑标签，跟随 `numbering` / `sections` 的罗马编号、前缀及章节重启，未编号页为空。未配置逻辑编号时显示物理页号；不解析任意自定义 CSS counter。目录样式可使用 `[data-pageweft-toc-label]`、`[data-pageweft-toc-leader]`、`[data-pageweft-page-number]`；最后一个属性由引擎管理。
 
 目录本身可以跨页。引擎回填页码后重新分页，直到目标页号与总页数稳定，所有轮次共享时间和操作预算。重复 ID、无效选择器/容器会报 `TOC_INVALID_INPUT`，失效目标报 `TOC_MISSING_TARGET`，振荡或超出轮数报 `TOC_NOT_CONVERGED`。不支持通用 CSS `target-counter()`、`target-text()`、`leader()` 或跨文档目标。
 
