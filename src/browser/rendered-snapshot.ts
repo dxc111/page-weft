@@ -1,4 +1,3 @@
-/** Self-contained: also serialized into the isolated script preparation document. */
 export const cloneRenderedTree = <T extends Node>(source: T): T => {
   const clone = source.cloneNode(true) as T
   const elements = (node: Node): Element[] => [

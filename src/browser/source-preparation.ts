@@ -1,7 +1,6 @@
-import { sanitizeSnapshot } from "./sanitize-snapshot.js"
+import preparationRuntimeSource from "./preparation-runtime-source.js"
 import { abortable } from "../render-task.js"
 import { PageweftError } from "../errors.js"
-import { cloneRenderedTree } from "./rendered-snapshot.js"
 
 export type ScriptExecutionOptions = Readonly<{
   enabled?: boolean
@@ -30,81 +29,6 @@ export class SourcePreparationError extends PageweftError {
   }
 }
 
-const bridgeSource = (token: string, ready: "load" | "signal", timeoutMs: number) => `(() => {
-  const sanitizeSnapshot = ${sanitizeSnapshot.toString()};
-  const cloneRenderedTree = ${cloneRenderedTree.toString()};
-  const token = ${JSON.stringify(token)};
-  const readyMode = ${JSON.stringify(ready)};
-  const timeoutMs = ${JSON.stringify(timeoutMs)};
-  const failures = [];
-  let loaded = false;
-  let signalled = readyMode === "load";
-  let finished = false;
-  let timer;
-  const refOf = element => {
-    if (!(element instanceof Element)) return undefined;
-    if (!element.dataset.h2pSourceRef) {
-      element.dataset.h2pSourceRef = "prepared-" + (document.querySelectorAll("[data-h2p-source-ref]").length + 1);
-    }
-    return element.dataset.h2pSourceRef;
-  };
-  addEventListener("error", event => {
-    const target = event.target;
-    if (target instanceof Element && target !== document.documentElement) {
-      failures.push({
-        code: "RESOURCE_ERROR", phase: "resource",
-        message: "资源加载失败：" + (target.getAttribute("src") || target.getAttribute("href") || target.tagName),
-        sourceRef: refOf(target), node: { tagName: target.tagName, html: target.outerHTML }
-      });
-      return;
-    }
-    failures.push({ code: "SCRIPT_ERROR", phase: "script", message: event.message || "输入脚本执行失败" });
-  }, true);
-  addEventListener("unhandledrejection", event => {
-    const reason = event.reason;
-    failures.push({
-      code: "SCRIPT_REJECTION", phase: "script",
-      message: reason instanceof Error ? reason.message : String(reason)
-    });
-  });
-  const snapshot = () => {
-    if (finished || !loaded || !signalled) return;
-    finished = true;
-    clearTimeout(timer);
-    document.querySelectorAll("*").forEach(refOf);
-    let clone;
-    try { clone = cloneRenderedTree(document); }
-    catch (error) {
-      failures.push({ code: "RESOURCE_ERROR", phase: "resource", message: "无法捕获渲染状态：" + String(error) });
-      clone = document.cloneNode(true);
-    }
-    sanitizeSnapshot(clone);
-    const result = {
-      token,
-      html: "<!doctype html>" + clone.documentElement.outerHTML,
-      failures
-    };
-    globalThis.__H2P_PREPARATION_RESULT__ = result;
-    parent.postMessage({ type: "html2pdf:prepared", ...result }, "*");
-  };
-  addEventListener("html2pdf:ready", () => { signalled = true; snapshot(); }, { once: true });
-  addEventListener("load", async () => {
-    if (document.fonts) await document.fonts.ready;
-    loaded = true;
-    snapshot();
-  }, { once: true });
-  timer = setTimeout(() => {
-    if (finished) return;
-    failures.push({
-      code: "SCRIPT_TIMEOUT", phase: "script",
-      message: "脚本准备超过 " + timeoutMs + " ms"
-    });
-    loaded = true;
-    signalled = true;
-    snapshot();
-  }, timeoutMs);
-})()`
-
 export const preparationDocument = (
   html: string,
   token: string,
@@ -112,7 +36,9 @@ export const preparationDocument = (
   baseUrl?: string
 ) => {
   const escapedBaseUrl = baseUrl?.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
-  const bootstrap = `${escapedBaseUrl ? `<base href="${escapedBaseUrl}">` : ""}<script data-h2p-preparation>${bridgeSource(token, options.ready ?? "load", options.timeoutMs ?? 5_000)}</script>`
+  const settings = JSON.stringify({ token, readyMode: options.ready ?? "load", timeoutMs: options.timeoutMs ?? 5_000 })
+  const script = `(() => { ${preparationRuntimeSource};PageweftPreparation.startPreparation(${settings}) })()`
+  const bootstrap = `${escapedBaseUrl ? `<base href="${escapedBaseUrl}">` : ""}<script data-h2p-preparation>${script}</script>`
   if (/<head(?:\s[^>]*)?>/i.test(html)) return html.replace(/<head(?:\s[^>]*)?>/i, (head) => `${head}${bootstrap}`)
   if (/<html(?:\s[^>]*)?>/i.test(html)) {
     return html.replace(/<html(?:\s[^>]*)?>/i, (root) => `${root}<head>${bootstrap}</head>`)
