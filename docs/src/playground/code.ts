@@ -1,18 +1,18 @@
-import type { PaginatedViewRequest, RenderOptions } from "../../../src/index.js"
+import { scenarioOptions, type PlaygroundScenario } from "./scenario.js"
 
-export const integrationCode = (request: PaginatedViewRequest, target: "browser" | "node", prepareSource?: (source: Document) => void, renderOptions: Omit<RenderOptions, "signal"> = {}) => {
+export const integrationCode = (scenario: PlaygroundScenario, target: "browser" | "node") => {
+  const { request, prepareSource } = scenario
   const { source, ...layout } = request
   const content = target === 'node' && prepareSource ? `${source}<script>(${prepareSource.toString()})(document)</script>` : source
   const options = JSON.stringify({ ...layout, [target === "browser" ? "source" : "html"]: content }, null, 2)
-  const { failurePolicy, ...runtime } = renderOptions
-  const execution = JSON.stringify({ timeoutMs: 30_000, ...runtime,
-    ...(target === 'node' && prepareSource ? { scripts: { ...runtime.scripts, enabled: true } } : {}) }, null, 2)
+  const { failurePolicy, ...runtime } = scenarioOptions(scenario, target)
+  const execution = JSON.stringify(runtime, null, 2)
   const executionCode = failurePolicy ? execution.replace(/\n}$/, () => `,\n  failurePolicy: ${failurePolicy.toString()}\n}`) : execution
   const browserOptions = runtime.scripts?.enabled ? 'renderOptions' : executionCode
   if (target === "node") return `import { writeFile } from "node:fs/promises"
 import { renderPdf } from "pageweft/node"
 
-const output = await renderPdf(${options}, ${renderOptions.baseUrl ? executionCode : executionCode.replace('{', '{\n  baseDirectory: process.cwd(),')})
+const output = await renderPdf(${options}, ${runtime.baseUrl ? executionCode : executionCode.replace('{', '{\n  baseDirectory: process.cwd(),')})
 await writeFile("document.pdf", output.bytes)
 console.log(output.report)
 `

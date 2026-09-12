@@ -1,4 +1,4 @@
-import type { PaginatedViewRequest, RenderOptions } from "../../../src/index.js"
+import type { PlaygroundScenario } from "./scenario.js"
 import { electricityExample } from './electricity-example.js'
 import { featureExamples } from "./feature-examples.js"
 import namedReport from "./samples/named-report.html?raw"
@@ -12,16 +12,13 @@ import research from "./samples/research.html?raw"
 import interview from "./samples/interview.html?raw"
 import reading from "./samples/reading.html?raw"
 
-export type PlaygroundExample = Readonly<{
+export type PlaygroundExample = PlaygroundScenario & Readonly<{
   id: string
   title: string
   summary: string
   description: string
   category: string
   features: readonly string[]
-  request: PaginatedViewRequest & { source: string }
-  options?: Omit<RenderOptions, "signal">
-  prepareSource?: (source: Document) => void
 }>
 
 const css = `body { font: 14px/1.8 system-ui, sans-serif; color: #243c3d; }

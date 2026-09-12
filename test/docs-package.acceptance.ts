@@ -35,7 +35,7 @@ it("runs both generated snippets using the documentation site's downloadable pac
     }
     const runtime: RenderOptions = { scripts: { enabled: true, ready: 'signal', timeoutMs: 5000 }, failurePolicy: failure =>
       failure.code === 'RESOURCE_ERROR' ? { action: 'replace', fragment: { html: '<p id="fallback">Chart unavailable</p>' } } : { action: 'abort' } }
-    await writeFile(path.join(directory, "render.mjs"), integrationCode(request, "node", prepareSource, runtime))
+    await writeFile(path.join(directory, "render.mjs"), integrationCode({ request, prepareSource, options: runtime }, "node"))
     const rendered = await exec(process.execPath, ["render.mjs"], { cwd: directory,
       env: { ...process.env, CHROMIUM_EXECUTABLE_PATH: await chromiumExecutable() }, timeout: 30_000 })
     assert.match(rendered.stdout, /replace/)
@@ -43,7 +43,7 @@ it("runs both generated snippets using the documentation site's downloadable pac
     const pdf = await PDFDocument.load(await readFile(path.join(directory, 'document.pdf')))
     assert.equal(pdf.getPageCount(), 1)
     assert.ok(pdf.catalog.lookup(PDFName.of('Outlines'), PDFDict))
-    await writeFile(path.join(directory, "preview.js"), integrationCode(request, "browser", prepareSource, runtime))
+    await writeFile(path.join(directory, "preview.js"), integrationCode({ request, prepareSource, options: runtime }, "browser"))
     await build({ absWorkingDir: directory, entryPoints: ["preview.js"], outfile: "browser.js",
       bundle: true, format: "esm", platform: "browser", target: "chrome120" })
     await writeFile(path.join(directory, "index.html"), '<!doctype html><div id="preview"></div><script type="module" src="./browser.js"></script>')
