@@ -1,8 +1,8 @@
 import { createServer } from "node:http"
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
-import { randomBytes } from "node:crypto"
 import { sourceApi } from "./source-api.js"
+import { sendHtml } from "./html-response.js"
 
 export const createDocsServer = (root: string, basePath = "/") => {
   const prefix = `/${basePath.split("/").filter(Boolean).join("/")}${basePath === "/" ? "" : "/"}`
@@ -23,14 +23,12 @@ export const createDocsServer = (root: string, basePath = "/") => {
       }
       const info = await stat(file)
       if (!info.isFile()) { response.writeHead(404); response.end(); return }
-      const nonce = path.extname(file) === '.html' ? randomBytes(18).toString('base64') : undefined
       const contents = await readFile(file)
-      const body = nonce ? contents.toString('utf8').replace(/<script\b/, `<script nonce="${nonce}"`) : contents
+      if (path.extname(file) === ".html") { sendHtml(request, response, contents.toString("utf8")); return }
       response.setHeader("Content-Type", types[path.extname(file)] ?? "application/octet-stream")
-      response.setHeader("Content-Length", Buffer.byteLength(body))
-      response.setHeader("Cache-Control", path.extname(file) === ".html" ? "no-cache" : "public, max-age=3600")
-      response.setHeader("Content-Security-Policy", `default-src 'self'; script-src 'self' blob:${nonce ? ` 'nonce-${nonce}'` : ''}; style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: blob: https: http:; font-src 'self' data: https: http:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`)
-      response.end(request.method === "HEAD" ? undefined : body)
+      response.setHeader("Content-Length", contents.byteLength)
+      response.setHeader("Cache-Control", "public, max-age=3600")
+      response.end(request.method === "HEAD" ? undefined : contents)
     })().catch(() => { if (!response.headersSent) response.writeHead(404); response.end() })
   })
 }
