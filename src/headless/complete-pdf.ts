@@ -16,12 +16,20 @@ const metadata = Schema.Struct({
   targets: Schema.Array(Schema.Struct({ id: Schema.String, page: pageNumber,
     xMm: Schema.Number.pipe(Schema.finite()), yMm: Schema.Number.pipe(Schema.finite()) }))
 })
+const information = Schema.Struct({
+  title: Schema.optional(Schema.String), author: Schema.optional(Schema.String),
+  creator: Schema.optional(Schema.String), producer: Schema.optional(Schema.String)
+})
+export type PdfMetadata = typeof information.Type
 
 /** Validate a host-printed PDF and attach bookmarks, without launching or rerendering Chromium. */
-export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocument, "html">): Promise<Uint8Array> => {
+export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocument, "html">, info?: PdfMetadata): Promise<Uint8Array> => {
   try {
     const decoded = Schema.decodeUnknownEither(metadata)(document)
     if (Either.isLeft(decoded)) throw inputErrorFromParse(decoded.left)
+    const decodedInfo = Schema.decodeUnknownEither(information)(info ?? {})
+    if (Either.isLeft(decodedInfo)) throw inputErrorFromParse(decodedInfo.left)
+    const details = decodedInfo.right
     if (!(bytes instanceof Uint8Array) || !bytes.length) throw new InputError({ message: "PDF bytes 必须是非空 Uint8Array" })
     const data = decoded.right
     if (data.pageSizes && data.pageSizes.length !== data.pageCount) {
@@ -54,7 +62,11 @@ export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocumen
         throw new InputError({ message: `无效的 PDF 书签目标：${item.id}` })
       }
     }
-    if (!data.outline.length) return data.pageLabels ? pdf.save() : bytes
+    if (details.title !== undefined) pdf.setTitle(details.title)
+    if (details.author !== undefined) pdf.setAuthor(details.author)
+    if (details.creator !== undefined) pdf.setCreator(details.creator)
+    if (details.producer !== undefined) pdf.setProducer(details.producer)
+    if (!data.outline.length) return data.pageLabels || Object.keys(details).length ? pdf.save() : bytes
     const root = pdf.context.obj({ Type: "Outlines" })
     const rootRef = pdf.context.register(root)
     const append = (entries: ReadonlyArray<TocEntry>, parent: PDFDict, parentRef: PDFRef): number => {

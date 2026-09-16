@@ -18,6 +18,7 @@ export { TocError } from "./toc.js"
 export type { TocEntry, TocOptions, TocReport, OutlineOptions } from "./toc.js"
 export { HeadlessRenderTimeoutError, renderPdf } from "./headless/render-pdf.js"
 export { completePdf } from "./headless/complete-pdf.js"
+export type { PdfMetadata } from "./headless/complete-pdf.js"
 export type {
   HeadlessPdfOptions,
   PaginationReport,
