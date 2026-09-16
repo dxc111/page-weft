@@ -4,19 +4,19 @@
 
 ## Desktop 接入基线（2026-09-09）
 
-以下是从 Lattics 导出场景提炼的交付优先级；后面的通用 CSS 能力表继续记录长线能力，不把所有专业出版能力作为 Desktop 替换前提。接口及兼容边界见 [Desktop 接入](desktop-integration.md)。
+以下按宿主接入、内容保真和专业出版能力划分交付优先级；宿主接入只依赖公开的 HTML/CSS、快照与诊断契约。接口及兼容边界见 [Desktop 接入](desktop-integration.md)。
 
 | 优先级 | 需求 | 当前实现与验收入口 |
 | --- | --- | --- |
 | 接入必需 | 同一排版结果预览、打印，宿主无需另启系统 Chrome | `printDocument` + `completePdf()`；验证销毁视图后仍能打印、页数和纸型匹配、书签位置 |
-| 接入必需 | Logo/文字页眉、格式化页号/总页数、封面覆盖 | `pageTemplate` DOM 模板；`numbering`/`sections` 支持起始值、前置罗马、正文重启及显示/计数分离；独立于原生 margin boxes，资源/高度失败明确报错 |
+| 接入必需 | Logo/文字页眉、格式化页号/总页数、封面覆盖 | `pageTemplate` DOM 模板；`numbering`/`sections` 支持起始值、前置罗马、正文重启及显示/计数分离；独立于原生 margin boxes，资源失败遵循 `resourceMode`，超出预留高度报错 |
 | 接入必需 | 标题与相邻内容保持同页 | before/after avoid 整组试排；forced break 优先，超页整组有降级 decision |
 | 接入必需 | 不插入目录页也生成书签；保留项目元数据层级 | 独立 `outline`，selector/titleAttribute/levelAttribute，与可见目录分别配置 |
 | 内容保真 | Canvas、普通表单当前值、完整文档上下文 | 共享渲染快照；Canvas 转 PNG；class/style/lang/dir 跨 TOC 重排保留 |
 | 内容保真 | 超高文本单元格跨页且保持可读 | 复用字素切片；跨行合并与嵌入对象走 oversize 策略；minScale/error 阻止不可读结果 |
 | 内容保真 | 离线图片/字体与严格资源失败 | baseUrl/baseDirectory；resourceMode:error；外部 CSS 必须由调用方内联 |
 | 已有基础 | 页底脚注、续页、目录收敛、取消与失败保留旧预览 | 保持现有回归；续页提示可通过 CSS 变量本地化 |
-| 集成验收 | Lattics 自定义协议、KaTeX、分析表、真实长项目 | 仍需在真实打包 Electron 上验证；Chrome 测试不替代该证据 |
+| 集成验收 | 宿主自定义协议、公式/图表静态快照、真实长文档 | 仍需在真实打包 Electron 上验证；Chrome 测试不替代该证据 |
 | 后续需求 | EPUB、完整命名页、裁切标记、真正增量布局 | 需要具体产品需求后再安排，不作为当前接入前提 |
 
 本次能力验收集中在 `test/desktop-dx.acceptance.ts`，并纳入常规 browser gate。下表旧状态中的 P0-06、P0-08、P0-10、P1-04、P2-06、P2-07 以本节和实际源码为准；固定模板不等于通用 running-content 实现，纯文本 cell 拆分不等于所有复杂单元格可拆。
@@ -96,7 +96,7 @@
 | P1-06 | 内外链、内部锚点、TOC 与 PDF outline 分开建模；书签属性见 [GCPM bookmarks](https://www.w3.org/TR/css-gcpm-3/#bookmarks) | 点击 30 个跨页锚点、重复标题、中文书签；目标页和 outline 层级正确 | **部**：TOC 共享树驱动文内链接、PDF 内链及 outline；已验重复标题、中文 ID/书签、作者层级、Node/CLI/Electron 物理页目标；PDF PageLabels 与逻辑页脚一致，含无 outline 的文档；未覆盖全部 GCPM bookmark 属性和阅读器组合 |
 | P1-07 | `position:fixed`、普通 float 与 absolute/out-of-flow 定义分页归属和重复规则 | fixed 水印/页眉、左右 float、absolute 注释跨页；不遮正文、不重复 ID | **无**：普通 float/fixed 仅由 clone/browser 偶然呈现 |
 | P1-08 | root/non-root multicol 建两级 fragmentainer，处理 column-fill/span 与 page/column break。[V multicol 限制](https://docs.vivliostyle.org/en/reference/supported-css-features/#css-multi-column-layout-1) | 两栏文章跨 3 页，栏中 footnote/表格/column-span；阅读顺序正确 | **无** |
-| P1-09 | flex/grid 至少“原子保真”：若单页可容纳必须保持浏览器结果；超页要明确 move/scale/error，不能静默拆坏 | flex wrap、grid span/auto-placement、嵌套文本；截图与 Chrome 基线一致 | **部**：作为原子块；只有统一 oversize 策略和间接 smoke |
+| P1-09 | flex/grid 至少“原子保真”：若单页可容纳必须保持浏览器结果；超页要明确 move/scale/error，不能静默拆坏 | flex wrap、grid span/auto-placement、嵌套文本；截图与 Chrome 基线一致 | **部**：Grid/Flex 保留原 display、列宽和视觉顺序，在可分行边界利用当前页空间；并排文本沿各自内容继续。超宽、变换和暂不支持的布局仍遵守 oversize 策略，详见 P2-04 |
 | P1-10 | 全部几何以 logical block/inline axes 表达；支持 vertical-rl/lr、CJK 禁则、ruby、bidi。[Writing Modes](https://www.w3.org/TR/css-writing-modes-3/)、[Ruby](https://www.w3.org/TR/css-ruby-1/) | 竖排日中混排+ruby+阿拉伯数字+bidi；断页方向、页序、复制顺序正确 | **无**：算法硬编码 bottom/right 与横排字符切分 |
 | P1-11 | 预览协议含 monotonic revision、取消/丢弃 stale result、首屏进度、全量精确模式；参考 [V renderAllPages](https://docs.vivliostyle.org/en/viewer/vivliostyle-viewer/) | 500 页输入连续编辑 20 次；只显示最新 revision，首屏/全量分别计时 | **部**：PaginatedView 已用 monotonic revision 实现 latest-wins，并拒绝 stale Promise；尚未中断所有底层准备工作，也无首屏/增量模式 |
 | P1-12 | 提供自有、版本化的语义扩展 interface：输入阶段产生受校验 Patch，布局阶段只读观察 Decision/PageSummary；参考 [Paged hooks](https://pagedjs.org/en/documentation/10-handlers-hooks-and-custom-javascript/)覆盖的能力，但不照搬名称、调用顺序或 live DOM 修改模型 | 两扩展按确定顺序改输入/记录 break；能力声明、超时、异常和版本不兼容均隔离，不得写坏 live DOM/内核状态 | **部**：已有 apiVersion 1、确定顺序输入转换、深冻结隔离观察快照及观察异常隔离；Patch 冲突、能力声明和扩展耗时预算未实现 |
@@ -109,7 +109,7 @@
 | P2-01 | bleed/crop/cross marks、page group、`:nth()` 与 inside/outside 逻辑边距 | 骑马订册 16 页，3mm bleed、crop marks、左右页装订边；与 [Page 3](https://www.w3.org/TR/css-page-3/)基线一致 | **无** |
 | P2-02 | GCPM 脚注区、call/marker、display、policy、跨页脚注和计数器；[GCPM footnotes](https://www.w3.org/TR/css-gcpm-3/#footnotes) | 一页 0/1/8 个脚注、超长脚注、脚注内列表/链接；正文/脚注联合收敛 | **部**：支持 `float: footnote`/DPUB-ARIA、`@footnote` 区域样式、block/inline/compact、auto/line/block 和文本脚注 continuation；候选事务与续页 cursor 已用 A5 六页样稿验证，5 个 PDF 链接目标完整。已补命名/伪类页区域 cascade 与续脚注避开补空白页；自定义 counter/pseudo，以及表格/图片脚注内部切片仍缺 |
 | P2-03 | page/column floats 候选位置、clear、defer、锚点顺序、最大延后页数；[Page Floats](https://drafts.csswg.org/css-page-floats/) | top/bottom/snap 双图竞争 + 跨栏图；不乱序、不饿死、无法放置时报错 | **无** |
-| P2-04 | flex/grid 内部真正 fragmentation，遵守 item order、span、baseline 与 break 规则 | 超页 flex column、12 行 grid、item 内表格；无重叠/丢项，DOM 阅读序不变 | **无** |
+| P2-04 | flex/grid 内部真正 fragmentation，遵守 item order、span、baseline 与 break 规则 | 超页 flex column、12 行 grid、item 内表格；无重叠/丢项，DOM 阅读序不变 | **部**：支持常见横排 Grid、嵌套单项 Grid、完整跨行组，以及纵向/反向/换行 Flex；保留已解析列宽与 item 顺序，支持并排图文内容流、图片整体换页、栏内表格按行续排、forced/avoid 行边界和脚注事务。跨行组内部切分、subgrid、竖排、Flex 纵向换列、跨页宽度改变导致的换行重组仍未完成。回归见 `layout-fragment.acceptance.ts` |
 | P2-05 | rotate/skew/3D、`transform-box`、内容 `zoom` 与跨页 transformed container 有规范化策略 | 四角旋转越界、嵌套 scale+rotate、zoom 50/200%；visual bounds 与截图一致 | **部**：只承诺常见二维 scale/translate |
 | P2-06 | SVG use/filter/mask、canvas 静态快照、MathML 与 form controls 的矢量/语义输出 | 复杂 SVG、MathML、checkbox/input；输出不空白，打印与预览一致 | **部**：SVG/canvas 只作为原子 DOM，脚本被移除，未专项验证 |
 | P2-07 | PDF tagged/outline/附件/PDF-A/UA 属于导出层，但分页器必须提供语义与页目标映射；CDP 提供实验性 [tagged/outline](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-printToPDF) | PAC/veraPDF + 阅读器验证 heading/list/table/link、书签和语言；失败不可宣称合规 | **部**：启用 toc 时由导出层写入 PDF outline，目标取最终分页 ID；tagged、附件、PDF-A/UA 与 PAC/veraPDF 尚未验收 |

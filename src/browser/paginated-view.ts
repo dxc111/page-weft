@@ -6,7 +6,7 @@ import { handlePreparationFailures, type FailurePolicy } from "./failure-policy.
 import browserRuntimeSource from "./runtime-source.js"
 import { prepareSourceHtml, type ScriptExecutionOptions } from "./source-preparation.js"
 import { restoreTocError } from "../toc.js"
-import { RenderTask } from "../render-task.js"
+import { DEFAULT_RENDER_TIMEOUT_MS, RenderTask } from "../render-task.js"
 import { PageweftError, RenderTimeoutError, restoreRenderError } from "../errors.js"
 import { parsePaginationReport } from "../pagination-report.js"
 import { resolveRenderOptions, type RenderOptions } from "../render-options.js"
@@ -108,7 +108,7 @@ export class PaginatedView {
     const input = normalizeRenderRequest({ ...layout, html: htmlFrom(source), printBackground: true })
     const baseUrl = execution.baseUrl ?? (typeof source === "string" ? document.baseURI : source.ownerDocument?.baseURI) ?? document.baseURI
     this.#task?.cancel(new PaginatedViewSupersededError())
-    const timeoutMs = execution.timeoutMs ?? 30_000
+    const timeoutMs = execution.timeoutMs ?? DEFAULT_RENDER_TIMEOUT_MS
     const task = new RenderTask(timeoutMs, new RenderTimeoutError(timeoutMs), execution.signal, startedAt)
     this.#task = task
     const revision = ++this.#revision

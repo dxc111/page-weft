@@ -1,25 +1,8 @@
 // TypeScript source; bundled for the browser runtime.
 import type { PageWriter } from "./page-writer.js"
-import { buildTableGrid, replaceGridRows } from "./table-grid.js"
+import { buildTableGrid, inferredColumns, replaceGridRows } from "./table-grid.js"
 import { splitTableRow } from "./table-cell.js"
 import { createTableShell, setTableEnd } from "./table-fragment.js"
-
-const inferredColumns = (table: HTMLTableElement) => {
-  if (table.querySelector(":scope > colgroup")) return null
-  const tableWidth = table.getBoundingClientRect().width
-  if (tableWidth <= 0) return null
-  const row = [...table.rows].find((candidate) => [...candidate.cells].every((cell) => cell.colSpan === 1)
-    && Math.abs([...candidate.cells].reduce((width, cell) => width + cell.getBoundingClientRect().width, 0) - tableWidth) <= 2)
-  if (!row) return null
-  const group = document.createElement("colgroup")
-  group.dataset.h2pInferred = ""
-  for (const cell of row.cells) {
-    const col = document.createElement("col")
-    col.style.width = `${(cell.getBoundingClientRect().width / tableWidth) * 100}%`
-    group.append(col)
-  }
-  return group
-}
 
 export const canPaginateTable = (table: HTMLTableElement) =>
   [...table.tBodies].some((body) => body.rows.length > 0)
@@ -53,6 +36,8 @@ export function* tablePaginationSteps(
     if (group) nested.prepend(group)
     if (nested.caption) nested.caption.style.captionSide = getComputedStyle(nested.caption).captionSide
   }
+  // ponytail: spanning cells and multiple bodies keep full range reconstruction.
+  const incremental = table.tBodies.length === 1 && grid.cells.every(cell => cell.rowEnd === cell.rowStart + 1)
   let rowIndex = 0
   let fragmentIndex = 0
 
@@ -66,7 +51,12 @@ export function* tablePaginationSteps(
 
     while (candidateEnd <= grid.rows.length) {
       trial.update(() => {
-        replaceGridRows(shell, grid, rowIndex, candidateEnd)
+        if (!incremental || candidateEnd === rowIndex + 1) replaceGridRows(shell, grid, rowIndex, candidateEnd)
+        else {
+          const added = table.cloneNode(false) as HTMLTableElement
+          replaceGridRows(added, grid, candidateEnd - 1, candidateEnd)
+          shell.tBodies[0]!.append(...added.tBodies[0]!.rows)
+        }
         setTableEnd(shell, table, candidateEnd === grid.rows.length)
       })
       if (trial.fits()) {

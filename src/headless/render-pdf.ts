@@ -16,7 +16,7 @@ import {
 import { findChromiumExecutable } from "./chromium.js"
 import { restoreTocError } from "../toc.js"
 import { addPdfMetadata } from "./print-metadata.js"
-import { RenderTask } from "../render-task.js"
+import { DEFAULT_RENDER_TIMEOUT_MS, RenderTask } from "../render-task.js"
 import { snapshotExpression } from "./snapshot.js"
 import { parseHeadlessOptions, type HeadlessPdfOptions } from "../render-options.js"
 export type { HeadlessPdfOptions } from "../render-options.js"
@@ -173,14 +173,14 @@ export const renderPdf = async (
   const startedAt = performance.now()
   const request = normalizeRenderRequest(input)
   options = parseHeadlessOptions(options)
-  const timeoutMs = options.timeoutMs ?? 30_000
+  const timeoutMs = options.timeoutMs ?? DEFAULT_RENDER_TIMEOUT_MS
   const task = new RenderTask(timeoutMs, new HeadlessRenderTimeoutError(timeoutMs), options.signal, startedAt)
   let browser: Browser | undefined
   let phase: RenderPhase = "launch"
   try {
     const executablePath = await task.wait(() => findChromiumExecutable(options.executablePath))
     browser = await task.wait(() => puppeteer.launch({
-      executablePath, headless: true, timeout: task.remainingMs, signal: task.signal,
+      executablePath, headless: true, timeout: task.remainingMs, protocolTimeout: timeoutMs, signal: task.signal,
       args: ["--no-first-run", "--no-default-browser-check", "--disable-background-networking"]
     }), (late) => late.close())
     const browserVersion = await task.wait(() => browser!.version())

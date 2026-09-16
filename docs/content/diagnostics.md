@@ -43,7 +43,7 @@ import { PageweftError } from "pageweft/browser"
 const controller = new AbortController()
 const pending = view.render({ source: html }, {
   signal: controller.signal,
-  timeoutMs: 30_000
+  timeoutMs: 600_000
 }).catch(error => {
   if (error instanceof PageweftError &&
       ["RENDER_ABORTED", "RENDER_SUPERSEDED"].includes(error.code)) return

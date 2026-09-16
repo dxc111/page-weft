@@ -21,6 +21,51 @@ describe("desktop document contract", () => {
   })
   after(async () => { await browser?.close() })
 
+  it("continues with failed template images in warning mode and rejects them in strict mode", async () => {
+    const result = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView } = await import(entry) as typeof import("../src/index.js")
+      const view = new PaginatedView(document.querySelector("#preview")!)
+      const warnings: { warnings: ReadonlyArray<string>; count: number; body: boolean; code?: string }[] = []
+      try {
+        for (const position of ["header", "footer"] as const) {
+          const request = { source: "<p>Body survives</p>", pageTemplate: {
+            [position]: '<img style="width:8mm;height:8mm" src="data:image/png;base64,broken">'
+          } }
+          const rendered = await view.render({ ...request, resourceMode: "warn" })
+          warnings.push({ warnings: rendered.report.warnings, count: rendered.report.diagnostics.warningCount, body: rendered.printDocument.html.includes("Body survives") })
+          try { await view.render({ ...request, resourceMode: "error" }) }
+          catch (error) { warnings.at(-1)!.code = (error as { code: string }).code }
+        }
+        return warnings
+      } finally { view.destroy() }
+    })
+    for (const entry of result) {
+      assert.equal(entry.body, true)
+      assert.equal(entry.count, entry.warnings.length)
+      assert.ok(entry.warnings.some(warning => warning.includes("图片加载失败")))
+      assert.equal(entry.code, "RESOURCE_FAILED")
+    }
+  })
+
+  it("adds template warnings to the full count when body warnings are truncated", async () => {
+    const result = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView } = await import(entry) as typeof import("../src/index.js")
+      const view = new PaginatedView(document.querySelector("#preview")!)
+      try {
+        const rendered = await view.render({
+          source: Array.from({ length: 105 }, (_, i) => `<img style="width:1px;height:1px" src="data:image/png;base64,broken${i}">`).join(""),
+          resourceMode: "warn", outline: false,
+          pageTemplate: { header: '<img style="width:8mm;height:8mm" src="data:image/png;base64,broken">' }
+        })
+        return { count: rendered.report.diagnostics.warningCount, displayed: rendered.report.warnings.length }
+      } finally { view.destroy() }
+    })
+    assert.equal(result.count, 106)
+    assert.equal(result.displayed, 101)
+  })
+
   it("preserves Canvas pixels, live controls and document context through TOC passes", async () => {
     const result = await page.evaluate(async () => {
       const entry = "/browser.js"

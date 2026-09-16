@@ -14,8 +14,7 @@ const browserGlobal = globalThis as typeof globalThis & {
 browserGlobal.collectPrintMetadata = input => collectPrintMetadata(document, input)
 
 browserGlobal.renderForPdf = async (request) => {
-  const report = await paginate(request)
-  await applyPageTemplate(request, report)
+  const report = await applyPageTemplate(request, await paginate(request))
   browserGlobal.__H2P_REPORT__ = report
   return report
 }

@@ -1,4 +1,5 @@
 // TypeScript source; bundled for the browser runtime.
+import { DEFAULT_RENDER_TIMEOUT_MS } from "../../render-task.js"
 import type { RenderRequest } from "../../contract.js"
 import type { PaginationReport } from "../../pagination-report.js"
 export type { PaginationReport } from "../../pagination-report.js"
@@ -12,6 +13,7 @@ import {
 import { canPaginateTable, tablePaginationSteps } from "./table.js"
 import { canSplitText, textPaginationSteps } from "./text.js"
 import { keepTogether } from "./keep-together.js"
+import { canContinueLayoutChild, layoutPlan, layoutPaginationSteps } from "./layout-fragment.js"
 import {
   completeLayout,
   cooperativeScheduler,
@@ -49,7 +51,7 @@ const canSplitContainer = (
 ): element is HTMLElement => {
   if (!(element instanceof HTMLElement)) return false
   if ((avoidBreak(style.breakInside) && !forcedInside) || atomicTags.has(element.tagName)) return false
-  if (["flex", "inline-flex", "grid", "inline-grid"].includes(style.display)) return false
+  if (["flex", "inline-flex", "grid", "inline-grid"].includes(style.display)) return canContinueLayoutChild(element)
   return hasBlockChildren(element, styleOf)
 }
 
@@ -99,7 +101,7 @@ const placeElement = (
   }
 
   const clone = source.cloneNode(true) as LayoutElement
-  if (writer.tryPlace(source, clone, path)) {
+  if (!forcedInside && writer.tryPlace(source, clone, path)) {
     if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
     return
   }
@@ -130,7 +132,12 @@ const placeElement = (
   }
 
   const splitText = source instanceof HTMLElement && canSplitText(source)
-  if ((!splitText || avoidBreak(style.breakInside)) && !writer.hasLineFootnote(source) &&
+  if (source instanceof HTMLElement && !splittable && (!avoidBreak(style.breakInside) || forcedInside)) {
+    const plan = layoutPlan(source)
+    if (plan) return [{ source, iterator: layoutPaginationSteps(plan, writer, path),
+      breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
+  }
+  if (!splittable && (!splitText || avoidBreak(style.breakInside)) && !writer.hasLineFootnote(source) &&
     writer.items > 0 && fitsAnEmptyPage(source, writer)) {
     writer.nextPage()
     const fresh = source.cloneNode(true) as LayoutElement
@@ -162,7 +169,7 @@ export const paginate = async (
   dependencies: PaginationDependencies = {}
 ): Promise<PaginationReport> => {
   const scheduler = dependencies.scheduler ?? cooperativeScheduler({ maxMilliseconds: 12, maxOperations: 128 })
-  const limits = { maxPages: 10_000, maxOperations: 1_000_000, maxLayoutMs: 30_000, ...dependencies.limits }
+  const limits = { maxPages: 10_000, maxOperations: 1_000_000, maxLayoutMs: DEFAULT_RENDER_TIMEOUT_MS, ...dependencies.limits }
   const metrics = createMetrics()
   const metadata = [
     document.querySelector("meta[charset]") ?? document.createElement("meta"),
@@ -190,7 +197,7 @@ export const paginate = async (
     metrics,
     needsVisualScan: snapshot.needsVisualScan,
     refOf: snapshot.refOf,
-    decorationOf: (element) => snapshot.styleOf(element).boxDecorationBreak,
+    styleOf: snapshot.styleOf,
     footnotes,
     pageRules,
     source,

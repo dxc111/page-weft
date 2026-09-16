@@ -4,8 +4,10 @@ import type { FootnoteContinuation } from "./footnote-flow.js"
 import { type FootnoteRegistry } from "./footnotes.js"
 import { fitsPage, scaleInto, wrapTransformed } from "./geometry.js"
 import { decorateListContainer } from "./list.js"
+import { decorateLayoutContainer } from "./layout-fragment.js"
 import type { PaginationMetrics } from "./metrics.js"
 import type { LayoutElement } from "./layout-element.js"
+import type { Snapshot } from "./source.js"
 import { PageweftError } from "../../errors.js"
 
 import type { PageLayout, PaginationDecision } from "../../pagination-report.js"
@@ -20,7 +22,7 @@ type PageWriterOptions = Readonly<{
   metrics: PaginationMetrics
   needsVisualScan: (source: LayoutElement) => boolean
   refOf: (source: LayoutElement) => string
-  decorationOf: (source: LayoutElement) => string
+  styleOf: Snapshot["styleOf"]
   limits: Readonly<{ maxPages: number; maxOperations: number; maxLayoutMs: number }>
   footnotes: FootnoteRegistry
   pageRules: PageRules
@@ -28,7 +30,7 @@ type PageWriterOptions = Readonly<{
   initialPageName: string
 }>
 
-type PathClone = { source: HTMLElement; clone: HTMLElement }
+type PathClone = { source: HTMLElement; clone: HTMLElement; parent: HTMLElement }
 type FootnoteStage = ReturnType<FootnoteRegistry["startStage"]>
 
 export class PageWriter {
@@ -39,7 +41,7 @@ export class PageWriter {
   readonly metrics: PaginationMetrics
   readonly needsVisualScan: (source: LayoutElement) => boolean
   readonly refOf: (source: LayoutElement) => string
-  readonly decorationOf: (source: LayoutElement) => string
+  readonly styleOf: Snapshot["styleOf"]
   readonly limits: PageWriterOptions["limits"]
   readonly footnotes: FootnoteRegistry
   readonly serializedPages: string[]
@@ -60,7 +62,7 @@ export class PageWriter {
   pageName: string
 
   constructor(options: PageWriterOptions) {
-    const { output, request, warnings, decisions, metrics, needsVisualScan, refOf, decorationOf, limits, footnotes } = options
+    const { output, request, warnings, decisions, metrics, needsVisualScan, refOf, styleOf, limits, footnotes } = options
     this.output = output
     this.request = request
     this.warnings = warnings
@@ -68,7 +70,7 @@ export class PageWriter {
     this.metrics = metrics
     this.needsVisualScan = needsVisualScan
     this.refOf = refOf
-    this.decorationOf = decorationOf
+    this.styleOf = styleOf
     this.limits = limits
     this.footnotes = footnotes
     this.pageRules = options.pageRules
@@ -206,15 +208,17 @@ export class PageWriter {
         clone = source.cloneNode(false) as HTMLElement
         if (this.committedSources.has(source)) clone.removeAttribute("id")
         clone.dataset.h2pContainerFragment = this.committedSources.has(source) ? "continuation" : "start"
-        clone.dataset.h2pDecoration = this.decorationOf(source)
+        clone.dataset.h2pDecoration = this.styleOf(source).boxDecorationBreak
         clone.dataset.h2pSourceRef = this.refOf(source)
         decorateListContainer(source, clone, leaf, this.committedSources.has(source))
-        parent.append(clone)
+        if (this.styleOf(source).display === "grid") decorateLayoutContainer(source, clone)
         this.pathClones.set(source, clone)
-        created.push({ source, clone })
+        created.push({ source, clone, parent })
       }
       parent = clone
     }
+    // Resolve source styles before mounting any ancestor invalidates layout.
+    for (const mount of created) mount.parent.append(mount.clone)
     return { parent, created }
   }
 
@@ -300,9 +304,11 @@ export class PageWriter {
 
   startTrial(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     clone.dataset.h2pSourceRef = this.refOf(source)
+    const mounted = this.styleOf(source).transform === "none"
+      ? { node: clone, finalize() {} }
+      : wrapTransformed(source, clone, this.metrics)
     const targetPath = this.target(path, source)
     const target = targetPath.parent
-    const mounted = wrapTransformed(source, clone, this.metrics)
     target.append(mounted.node)
     let footnoteStage: FootnoteStage | undefined
     let active = true

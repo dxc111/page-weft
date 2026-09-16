@@ -1,5 +1,7 @@
 import { RenderAbortedError } from "./errors.js"
 
+export const DEFAULT_RENDER_TIMEOUT_MS = 600_000
+
 /** Internal cancellation seam. Late resources still belong to their creator. */
 export const abortable = <T>(
   signal: AbortSignal,

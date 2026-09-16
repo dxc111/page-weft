@@ -9,6 +9,36 @@ describe("image dimensions and remaining page space", () => {
   before(async () => { browser = await puppeteer.launch({ executablePath: await chromiumExecutable(), headless: true }) })
   after(async () => { await browser?.close() })
 
+  it("fills CJK fragments without regressing orphan constraints", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.setContent('<!doctype html><main></main>')
+      const bundle = await readFile("dist/index.js", "utf8")
+      const results = await page.evaluate(async bundle => {
+        const url = URL.createObjectURL(new Blob([bundle], { type: "text/javascript" }))
+        const { PaginatedView } = await import(url) as typeof import("../src/index.js")
+        const view = new PaginatedView(document.querySelector("main")!)
+        const results = []
+        try {
+          for (const [height, text] of [[400, "文".repeat(210) + "。" + "字".repeat(200)],
+            [610, "引文<sup>12</sup>" + "文字".repeat(60)]] as const) {
+            const result = await view.render({
+              source: `<div style="height:${height}px"></div><p>${text}</p>`,
+              css: "@page{size:A5;margin:20mm}body{font:16px/24px sans-serif}p{width:400px;margin:0;orphans:2;widows:2}sup{font-size:10px;line-height:0;vertical-align:super}", outline: false,
+            })
+            results.push([...result.frame.contentDocument!.querySelectorAll<HTMLElement>(".h2p-page-body p")].map(p => ({
+              page: Number(p.closest<HTMLElement>(".h2p-page")!.dataset.pageNumber), height: p.clientHeight, text: p.textContent,
+            })))
+          }
+        } finally { view.destroy(); URL.revokeObjectURL(url) }
+        return results
+      }, bundle)
+      assert.equal(results[0]![0]!.height, 240, "punctuation must not discard a line that fits")
+      assert.equal(results[0]!.map(p => p.text).join(""), "文".repeat(210) + "。" + "字".repeat(200))
+      assert.equal(results[1]![0]!.page, 2, "one line plus a superscript cannot satisfy two orphans")
+    } finally { await page.close() }
+  })
+
   it("keeps paragraph continuations readable after reflowing them on the next page", async () => {
     const page = await browser.newPage()
     try {
@@ -19,7 +49,7 @@ describe("image dimensions and remaining page space", () => {
         const { PaginatedView } = await import(url) as typeof import('../src/index.js')
         URL.revokeObjectURL(url)
         const view = new PaginatedView(document.querySelector('#preview')!)
-        const text = '为了确保本地数据存储的安全性，Lattics 还免费提供了全库备份功能，你可以手动或者定时备份 Lattcis 中的全部内容。日后可以从这些备份文件中恢复相应时间的全部内容。'
+        const text = '为了确保本地资料存储的安全性，研究者可以定期建立完整备份，也可以按文档修订的时间保存不同版本。遇到意外修改或文件丢失时，可以从备份中恢复到相应时间的全部内容。'
         const results = []
         try {
           for (const [widows, orphans, height, extraCss, paragraph = text] of [[2, 2, 550, ''], [3, 2, 570, ''], [2, 2, 610, ''], [1, 1, 550, ''],
@@ -74,7 +104,7 @@ describe("image dimensions and remaining page space", () => {
           URL.revokeObjectURL(url)
           const isImage = scenario.startsWith("image")
           const image = `<figure><div style="width:69%;justify-self:center"><img ${scenario === "image-width" ? 'width="200"' : ""} src="https://images.test/figure.png"></div></figure>`
-          const text = "Lattics 默认提供了项目、文章、卡片三个层次。这样的层次方式将可以实现几乎所有的内容创作场景，并且具有非常高的灵活度。".repeat(3)
+          const text = "本报告包含了章节、段落、插图三个层次。这样的组织方式可以呈现不同类型的研究内容，并且方便读者查阅相关的资料与说明。".repeat(3)
           const paragraph = `<p data-test="paragraph">${text}</p>`
           const view = new PaginatedView(document.querySelector("#preview")!)
           try {

@@ -31,7 +31,7 @@ const scopeTemplateIds = (area: HTMLElement, prefix: string) => {
 
 /** Templates are ordinary HTML in the reserved page margins, shared by preview and print. */
 export const applyPageTemplate = async (request: RenderRequest, report: PaginationReport) => {
-  if (!request.pageTemplate && !request.sections?.some(section => section.pageTemplate)) return
+  if (!request.pageTemplate && !request.sections?.some(section => section.pageTemplate)) return report
   const { margins, firstPageMargins, pages } = report.diagnostics.pageGeometry
   const style = document.createElement("style")
   style.dataset.pageweftTemplate = ""
@@ -108,12 +108,22 @@ export const applyPageTemplate = async (request: RenderRequest, report: Paginati
   images.forEach((image) => { image.loading = "eager" })
   const loaded = await Promise.allSettled(images.map((image) => image.decode()))
   await document.fonts.ready
+  const warnings: string[] = []
   if (loaded.some((result) => result.status === "rejected")) {
-    throw new PageweftError("RESOURCE_FAILED", "layout", "页眉或页脚图片加载失败")
+    warnings.push("页眉或页脚图片加载失败")
+  }
+  for (const font of document.fonts) {
+    const message = `字体资源加载失败：${font.family}`
+    if (font.status === "error" && !report.warnings.includes(message)) warnings.push(message)
+  }
+  if (request.resourceMode === "error" && warnings.length) {
+    throw new PageweftError("RESOURCE_FAILED", "layout", warnings.join("；"))
   }
   for (const area of areas) {
     if (area.scrollHeight > area.clientHeight + 1 || area.scrollWidth > area.clientWidth + 1) {
       throw new PageweftError("CONTENT_OVERSIZE", "layout", "页眉或页脚超出预留边距；请增加对应边距或缩小模板内容")
     }
   }
+  return warnings.length ? { ...report, warnings: [...report.warnings, ...warnings],
+    diagnostics: { ...report.diagnostics, warningCount: report.diagnostics.warningCount + warnings.length } } : report
 }

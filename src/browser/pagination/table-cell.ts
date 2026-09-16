@@ -1,4 +1,4 @@
-import { cellFlow } from "./cell-flow.js"
+import { contentFlow } from "./cell-flow.js"
 import { preferredBreak } from "./text.js"
 import type { PageWriter } from "./page-writer.js"
 
@@ -11,7 +11,7 @@ export function* splitTableRow(
   const row = initial.tBodies[0]?.rows[0]
   if (!row) return false
   const cells = [...row.cells]
-  const flows = cells.map(cellFlow)
+  const flows = cells.map(contentFlow)
   const maps = flows.map((flow) => flow.map)
   const offsets = cells.map(() => 0)
   let first = true

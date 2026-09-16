@@ -41,7 +41,7 @@
 - 未实现 `@layer` 对页规则的完整级联顺序；命名页规则应直接放在顶层或已支持的 `@media` / `@supports` 中。
 - 支持块流边界的页型切换。flex/grid、表格行/单元格内部不因 `page` 拆换页型；在整张表或外围块上指定横向页。
 - 不是完整 CSS 页框引擎：任意页框 border/padding、裁切标记、页出血仍需独立实现。原生 margin boxes 保留浏览器能力；需要预览与打印一致的页眉页脚时使用 `pageTemplate`。
-- 本地 Chromium 与 SDK 测试是当前证据；旧 Chromium、Lattics 实际 Electron、自定义协议与字体还需宿主验收。
+- 本地 Chromium 与 SDK 测试是当前证据；旧 Chromium、宿主实际 Electron、自定义协议与字体还需宿主验收。
 
 ## 宿主兼容性检查
 
@@ -49,7 +49,7 @@ Chromium 152.0.7977.83 已验证混合尺寸预览、原生 PDF、HTML 模板及
 
 Chromium 124 的混合尺寸打印未通过 MediaBox 校验，不能把“预览页型正确”当作“宿主能打印混合尺寸”。`completePdf()` 会报 `RENDER_FAILED`。可用 `Electron scripts/electron-smoke.cjs` 检查同尺寸命名页、模板和书签；加 `--mixed-pages` 检查宿主是否能打印 A5 / A4 横向混排，旧宿主会在 PDF 校验阶段明确失败。该限制也与 [Paged.js 对不同纸张分开导出的说明](https://pagedjs.org/en/documentation/5-web-design-for-print/)及其[后续基于新版 Chrome 的改进](https://pagedjs.org/posts/en/kickstarting-the-next-iteration-of-paged.js/)一致。
 
-Lattics 使用旧内核时，仍可使用同尺寸命名页及不同边距；混合尺寸 PDF 需要验证过的打印内核，或另行实现按尺寸打印后合并的宿主流程。本次不修改 Desktop，也不通过缩放或裁切掩盖尺寸不一致。
+宿主使用旧内核时，仍可使用同尺寸命名页及不同边距；混合尺寸 PDF 需要验证过的打印内核，或另行实现按尺寸打印后合并的宿主流程。本次不修改 Desktop，也不通过缩放或裁切掩盖尺寸不一致。
 
 ## 本次验证结果
 

@@ -68,13 +68,13 @@ console.log(result.pageCount, result.report)
 
 连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束，调用方应处理这一取消结果。新结果完成前保留上一份成功预览；失败或取消不会清空它。返回的 DOM 在下一次成功替换或 `destroy()` 前有效。`pageweft/browser` 是包根入口的显式别名。
 
-两端在第二个参数接受 `baseUrl`、`signal`、`timeoutMs`、`scripts`、`failurePolicy` 和 `failurePolicyTimeoutMs`。总超时默认 30 秒，从调用入口计时，覆盖输入准备、分页、目录重排，以及 Node 的浏览器启动与 PDF 导出：
+两端在第二个参数接受 `baseUrl`、`signal`、`timeoutMs`、`scripts`、`failurePolicy` 和 `failurePolicyTimeoutMs`。总超时默认 10 分钟，从调用入口计时，覆盖输入准备、分页、目录重排，以及 Node 的浏览器启动与 PDF 导出：
 
 ```ts
 const controller = new AbortController()
 const pending = view.render({ source: html }, {
   signal: controller.signal,
-  timeoutMs: 30_000
+  timeoutMs: 600_000
 })
 controller.abort("内容已更新")
 await pending // 抛出 RenderAbortedError；cause 保留取消原因

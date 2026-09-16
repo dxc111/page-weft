@@ -9,6 +9,48 @@ describe("rich table cells and image readiness", () => {
   before(async () => { browser = await puppeteer.launch({ executablePath: await chromiumExecutable(), headless: true }) })
   after(async () => { await browser?.close() })
 
+  it("keeps ordinary table trial cloning linear while preserving row order and the final footer", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.evaluateOnNewDocument(() => {
+        const state = Object.assign(window, { tableRowsCloned: 0 })
+        const cloneNode = Node.prototype.cloneNode
+        Node.prototype.cloneNode = function(deep?: boolean) {
+          if (this instanceof HTMLTableRowElement) state.tableRowsCloned++
+          else if (deep && this instanceof Element) state.tableRowsCloned += this.querySelectorAll("tr").length
+          return cloneNode.call(this, deep)
+        }
+      })
+      await page.setContent('<!doctype html><main></main>')
+      const result = await page.evaluate(async bundle => {
+        const url = URL.createObjectURL(new Blob([bundle], { type: "text/javascript" }))
+        const { PaginatedView } = await import(url) as typeof import("../src/index.js")
+        URL.revokeObjectURL(url)
+        const view = new PaginatedView(document.querySelector("main")!)
+        try {
+          const rendered = await view.render({ source: `<table><thead><tr><th>Header</th></tr></thead><tbody>${
+            Array.from({ length: 120 }, (_, index) => `<tr data-row="${index}"><td>ROW${index}END</td></tr>`).join("")
+          }</tbody><tfoot><tr><td>Footer</td></tr></tfoot></table>`,
+          css: '@page{size:A4;margin:15mm}body{font:12px/16px sans-serif}table{width:100%;border-collapse:collapse}td,th{height:5mm;padding:0;border:1px solid}' })
+          const doc = rendered.frame.contentDocument!
+          return { pages: rendered.pageCount, overflow: rendered.report.diagnostics.pageOverflow.count,
+            cloned: (rendered.frame.contentWindow as Window & { tableRowsCloned: number }).tableRowsCloned,
+            rows: [...doc.querySelectorAll<HTMLElement>('[data-row]')].map(row => Number(row.dataset.row)),
+            headers: doc.querySelectorAll('thead').length,
+            footers: doc.querySelectorAll('tfoot').length,
+            lastRowWithFooter: !!doc.querySelector('tfoot')?.closest('.h2p-page')?.querySelector('[data-row="119"]') }
+        } finally { view.destroy() }
+      }, await readFile("dist/index.js", "utf8"))
+      assert.ok(result.pages > 1)
+      assert.equal(result.overflow, 0)
+      assert.deepEqual(result.rows, Array.from({ length: 120 }, (_, index) => index))
+      assert.equal(result.headers, result.pages)
+      assert.equal(result.footers, 1)
+      assert.equal(result.lastRowWithFooter, true)
+      assert.ok(result.cloned > 0 && result.cloned < 1200, `cloned ${result.cloned} rows for a 120-row table`)
+    } finally { await page.close() }
+  })
+
   for (const scenario of ["nested-table", "code", "list", "rowspan", "images", "hidden-image"] as const) {
     it(`preserves ${scenario} in page fragments`, async () => {
       const page = await browser.newPage()

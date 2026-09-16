@@ -24,8 +24,7 @@ body { padding: 24px !important; }
 const runtimeWindow = globalThis as typeof globalThis & BrowserRuntimeWindow
 runtimeWindow[browserRuntimeKey] = Object.freeze({
   render: async (request) => {
-    const report = await paginate(request)
-    await applyPageTemplate(request, report)
+    const report = await applyPageTemplate(request, await paginate(request))
     decorateView()
     for (const link of document.querySelectorAll<HTMLAnchorElement>(".h2p-output [data-pageweft-toc] a[href^='#']")) {
       link.addEventListener("click", (event) => {

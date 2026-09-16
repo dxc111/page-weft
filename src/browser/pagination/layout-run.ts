@@ -1,4 +1,5 @@
 // TypeScript source; bundled for the browser runtime.
+import { DEFAULT_RENDER_TIMEOUT_MS } from "../../render-task.js"
 import type { PaginationMetrics } from "./metrics.js"
 
 const now = () => performance.now()
@@ -43,7 +44,7 @@ export class LayoutRun<Task extends LayoutTask> {
     this.#execute = execute
     this.#metrics = metrics
     this.#maxOperations = limits.maxOperations ?? 1_000_000
-    this.#maxLayoutMs = limits.maxLayoutMs ?? 30_000
+    this.#maxLayoutMs = limits.maxLayoutMs ?? DEFAULT_RENDER_TIMEOUT_MS
     this.#startedAt = now()
     this.done = this.#tasks.length === 0
   }

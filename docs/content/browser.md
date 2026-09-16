@@ -28,7 +28,7 @@ console.log(result.report.diagnostics.pageOverflow.count)
     <tr><td><code>oversizeMode</code></td><td>超高原子元素选择缩放或保留溢出</td></tr>
     <tr><td><code>options.scripts</code></td><td>第二参数中显式启用一次性 sandbox 脚本准备；默认关闭</td></tr>
     <tr><td><code>options.failurePolicy</code></td><td>由宿主决定失败时终止、继续、保留、跳过或替换节点</td></tr>
-    <tr><td><code>options.signal / timeoutMs</code></td><td>取消与覆盖整个任务的截止时间，默认 30 秒；0 表示无截止时间</td></tr>
+    <tr><td><code>options.signal / timeoutMs</code></td><td>取消与覆盖整个任务的截止时间，默认 10 分钟；0 表示无截止时间</td></tr>
   </tbody>
 </table>
 
@@ -60,7 +60,7 @@ console.log(result.report.diagnostics.pageOverflow.count)
 | --- | --- | --- |
 | `signal` | AbortSignal；取消原因保存在错误 `cause` 中 | 无 |
 | `baseUrl` | 绝对资源基址 | 输入元素所属文档或宿主页的基址 |
-| `timeoutMs` | 整个任务截止时间；0 表示不限时，正整数最大 2,147,483,647 ms | `30000` |
+| `timeoutMs` | 整个任务截止时间；0 表示不限时，正整数最大 2,147,483,647 ms | `600000` |
 | `scripts.enabled` | 执行一次输入脚本 | `false` |
 | `scripts.ready` | `"load"` 或 `"signal"` | `"load"` |
 | `scripts.timeoutMs` | 准备阶段时限，1–120000 ms | `5000` |
@@ -92,7 +92,7 @@ view.destroy()                 // 移除 iframe
 ```ts
 await view.render({ source: html }, {
   signal: controller.signal,
-  timeoutMs: 30_000,
+  timeoutMs: 600_000,
   scripts: { enabled: true, ready: "signal" }
 })
 ```

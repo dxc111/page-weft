@@ -49,6 +49,6 @@ it("validates desktop features and resource bases through the existing public re
   for (const baseUrl of ["assets/", "javascript:alert(1)", "data:text/html,hello"]) {
     assert.throws(() => parseRenderOptions({ baseUrl }), InputError)
   }
-  assert.equal(parseRenderOptions({ baseUrl: "lattics://assets/" }).baseUrl, "lattics://assets/")
+  assert.equal(parseRenderOptions({ baseUrl: "app-assets://document/" }).baseUrl, "app-assets://document/")
   assert.throws(() => parseHeadlessOptions({ baseUrl: "https://example.com/", baseDirectory: "/tmp" }), InputError)
 })
