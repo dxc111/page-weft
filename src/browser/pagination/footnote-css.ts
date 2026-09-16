@@ -20,7 +20,7 @@ const withoutAreaFloat = (declarations: string) => {
 }
 
 const extractAreaRules = (css: string) => {
-  const masked = syntaxMask(css)
+  let masked = syntaxMask(css)
   const ranges: SourceRange[] = []
   const declarations: string[] = []
   const pages = [...masked.matchAll(/@page\b((?:\\.|[^{}])*)\{/gi)].map(match => {
@@ -48,30 +48,33 @@ const extractAreaRules = (css: string) => {
   for (const { start, end } of ranges.reverse()) {
     const whitespace = translated.slice(start, end).replace(/[^\n]/g, " ")
     translated = `${translated.slice(0, start)}${whitespace}${translated.slice(end)}`
+    masked = `${masked.slice(0, start)}${whitespace}${masked.slice(end)}`
   }
-  return { css: translated, areaCss: declarations.filter(Boolean).join("\n") }
+  return { css: translated, masked, areaCss: declarations.filter(Boolean).join("\n") }
 }
 
-const appendCustomProperty = (css: string, property: FootnoteProperty, values: string) => {
-  const masked = syntaxMask(css)
+const appendCustomProperty = (source: { css: string; masked: string }, property: FootnoteProperty, values: string) => {
   const pattern = new RegExp(
     `(^|[;{])(\\s*)${property}\\s*:\\s*(${values})(\\s*!important)?(?=\\s*[;}])`,
     "gim"
   )
-  const matches = [...masked.matchAll(pattern)]
-  let translated = css
+  const matches = [...source.masked.matchAll(pattern)]
+  let translated = source.css
+  let masked = source.masked
   for (const match of matches.reverse()) {
     const end = (match.index ?? 0) + match[0].length
     const declaration = `; ${customProperties[property]}: ${match[3]?.toLowerCase() ?? ""}${match[4] ?? ""}`
     translated = `${translated.slice(0, end)}${declaration}${translated.slice(end)}`
+    // Inserted declarations contain no strings or comments; retain the existing mask.
+    masked = `${masked.slice(0, end)}${declaration}${masked.slice(end)}`
   }
-  return { css: translated, count: matches.length }
+  return { css: translated, masked, count: matches.length }
 }
 
 export const translateFootnoteCss = (sourceCss: string) => {
   const area = extractAreaRules(sourceCss)
-  const floated = appendCustomProperty(area.css, "float", "footnote")
-  const displayed = appendCustomProperty(floated.css, "footnote-display", "block|inline|compact")
-  const policy = appendCustomProperty(displayed.css, "footnote-policy", "auto|line|block")
+  const floated = appendCustomProperty(area, "float", "footnote")
+  const displayed = appendCustomProperty(floated, "footnote-display", "block|inline|compact")
+  const policy = appendCustomProperty(displayed, "footnote-policy", "auto|line|block")
   return { css: policy.css, areaCss: area.areaCss, found: floated.count > 0 }
 }

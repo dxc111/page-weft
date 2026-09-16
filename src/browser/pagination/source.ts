@@ -154,16 +154,20 @@ const sourceFrom = (html: string, request: RenderRequest, warnings: string[]) =>
 }
 
 const preserveAnonymousText = (root: HTMLElement) => {
+  const texts: Text[] = []
   for (const element of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
     if (!(element instanceof HTMLElement)) continue
     if (!hasBlockChildren(element, (child) => getComputedStyle(child))) continue
     for (const node of [...element.childNodes]) {
-      if (!(node instanceof Text) || node.data.length === 0) continue
-      const wrapper = document.createElement("span")
-      wrapper.dataset.h2pAnonymousText = ""
-      node.replaceWith(wrapper)
-      wrapper.append(node)
+      if (node instanceof Text && node.data.length > 0) texts.push(node)
     }
+  }
+  // Capture authored display values before wrappers invalidate descendant styles.
+  for (const node of texts) {
+    const wrapper = document.createElement("span")
+    wrapper.dataset.h2pAnonymousText = ""
+    node.replaceWith(wrapper)
+    wrapper.append(node)
   }
 }
 

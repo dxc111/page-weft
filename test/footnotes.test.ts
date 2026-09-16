@@ -48,4 +48,21 @@ describe("footnote CSS translation", () => {
     assert.equal(result.css, input)
     assert.equal(result.areaCss, "", "page-scoped styles must not leak into a global area rule")
   })
+
+  it("keeps declaration offsets after area removal, comments and earlier insertions", () => {
+    const input = `@footnote { float: bottom; color: navy; }
+      .note { content: '😀 float: footnote; footnote-policy: line';
+        footnote-display: /* display */ compact; float: footnote;
+        footnote-policy: line !important; float: footnote; }
+      @page { @footnote { float: bottom; color: red; } }`
+    const result = translateFootnoteCss(input)
+    assert.equal(result.found, true)
+    assert.equal(result.areaCss, "color: navy;")
+    assert.ok(result.css.includes("content: '😀 float: footnote; footnote-policy: line'"))
+    assert.equal(result.css.match(/--h2p-footnote-float/g)?.length, 2)
+    assert.equal(result.css.match(/--h2p-footnote-display/g)?.length, 1)
+    assert.equal(result.css.match(/--h2p-footnote-policy/g)?.length, 1)
+    assert.match(result.css, /--h2p-footnote-policy: line !important/)
+    assert.ok(result.css.includes("@page { @footnote { float: bottom; color: red; } }"))
+  })
 })
