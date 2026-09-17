@@ -137,7 +137,7 @@ const placeElement = (
     if (plan) return [{ source, iterator: layoutPaginationSteps(plan, writer, path),
       breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
   }
-  if (!splittable && (!splitText || avoidBreak(style.breakInside)) && !writer.hasLineFootnote(source) &&
+  if (!splittable && (!splitText || avoidBreak(style.breakInside)) && !writer.hasLineAttachment(source) &&
     writer.items > 0 && fitsAnEmptyPage(source, writer)) {
     writer.nextPage()
     const fresh = source.cloneNode(true) as LayoutElement
@@ -159,7 +159,16 @@ const placeElement = (
     }]
   }
 
-  if (writer.items > 0) writer.nextPage()
+  if (writer.annotations.hasAnchor(source)) {
+    // An indivisible body item can wait behind several pages of comment continuations.
+    while (writer.items > 0) {
+      writer.nextPage()
+      if (writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
+        if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
+        return
+      }
+    }
+  } else if (writer.items > 0) writer.nextPage()
   writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path)
   if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
 }
@@ -186,7 +195,7 @@ export const paginate = async (
     const input = await extensionHost.transformInput({ html: request.html, css: request.css })
     return prepareLayoutSource(request, input, metrics, warnings, decisions, dependencies.prepareSource)
   })
-  const { source, output, snapshot, pageGeometry, pageRules, footnotes, sourceHeight } = preparedState
+  const { source, output, snapshot, pageGeometry, pageRules, footnotes, annotations, sourceHeight } = preparedState
   await extensionHost.observe({ type: "prepared", sourceHeight, pageGeometry })
 
   const writer = new PageWriter({
@@ -199,6 +208,7 @@ export const paginate = async (
     refOf: snapshot.refOf,
     styleOf: snapshot.styleOf,
     footnotes,
+    annotations,
     pageRules,
     source,
     initialPageName: snapshot.styleOf(source).pageStart,

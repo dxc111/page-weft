@@ -1,10 +1,11 @@
 // TypeScript source; bundled for the browser runtime.
 import type { RenderRequest } from "../../contract.js"
 import type { FootnoteContinuation } from "./footnote-flow.js"
+import { AnnotationPage, type Annotations } from "./annotations.js"
 import { type FootnoteRegistry } from "./footnotes.js"
 import { fitsPage, scaleInto, wrapTransformed } from "./geometry.js"
 import { decorateListContainer } from "./list.js"
-import { decorateLayoutContainer } from "./layout-fragment.js"
+import { decorateLayoutContainer, resizeLayoutFragment } from "./layout-fragment.js"
 import type { PaginationMetrics } from "./metrics.js"
 import type { LayoutElement } from "./layout-element.js"
 import type { Snapshot } from "./source.js"
@@ -25,6 +26,7 @@ type PageWriterOptions = Readonly<{
   styleOf: Snapshot["styleOf"]
   limits: Readonly<{ maxPages: number; maxOperations: number; maxLayoutMs: number }>
   footnotes: FootnoteRegistry
+  annotations: Annotations
   pageRules: PageRules
   source: HTMLElement
   initialPageName: string
@@ -44,12 +46,14 @@ export class PageWriter {
   readonly styleOf: Snapshot["styleOf"]
   readonly limits: PageWriterOptions["limits"]
   readonly footnotes: FootnoteRegistry
+  readonly annotations: Annotations
+  annotationPage: AnnotationPage | undefined
   readonly serializedPages: string[]
   pages: HTMLElement[]
   readonly committedSources: WeakSet<HTMLElement>
   readonly placedFootnotes: Set<string>
   pendingFootnotes: FootnoteContinuation[]
-  pathClones: WeakMap<HTMLElement, HTMLElement>
+  pathClones: Map<HTMLElement, HTMLElement>
   pendingBreak: string | undefined
   items: number
   page!: HTMLElement
@@ -60,6 +64,7 @@ export class PageWriter {
   readonly source: HTMLElement
   readonly pageLayouts: PageLayout[] = []
   pageName: string
+  private readonly transformed = new Map<LayoutElement, () => void>()
 
   constructor(options: PageWriterOptions) {
     const { output, request, warnings, decisions, metrics, needsVisualScan, refOf, styleOf, limits, footnotes } = options
@@ -73,6 +78,7 @@ export class PageWriter {
     this.styleOf = styleOf
     this.limits = limits
     this.footnotes = footnotes
+    this.annotations = options.annotations
     this.pageRules = options.pageRules
     this.source = options.source
     this.pageName = options.initialPageName
@@ -81,7 +87,7 @@ export class PageWriter {
     this.committedSources = new WeakSet()
     this.placedFootnotes = new Set()
     this.pendingFootnotes = []
-    this.pathClones = new WeakMap()
+    this.pathClones = new Map()
     this.pendingBreak = undefined
     this.items = 0
     this.addPage()
@@ -98,7 +104,11 @@ export class PageWriter {
     for (const [name, value] of Object.entries(values)) this.page.style.setProperty(`--h2p-${name}`, `${value}mm`)
     this.page.style.setProperty("--h2p-background", background)
     this.page.querySelector<HTMLElement>(".h2p-footnotes")!.style.cssText = footnoteCss
-    this.source.style.setProperty("width", `${contentWidth}mm`, "important")
+    this.source.style.setProperty("width", `${this.annotations.bodyWidth(contentWidth, this.page.classList.contains("h2p-page-annotated"))}mm`, "important")
+    if (this.annotations.enabled) {
+      this.page.style.setProperty("--h2p-annotation-width", `${this.annotations.widthMm}mm`)
+      this.page.style.setProperty("--h2p-annotation-gap", `${this.annotations.gapMm}mm`)
+    }
     this.pageLayouts[number - 1] = { page: number, name: this.pageName, width, height, margins }
   }
 
@@ -122,7 +132,20 @@ export class PageWriter {
     const footnoteArea = document.createElement("aside")
     footnoteArea.className = "h2p-footnotes"
     footnoteArea.setAttribute("aria-label", "脚注")
-    pageContent.append(content, footnoteArea)
+    let annotationArea: HTMLElement | undefined
+    if (this.annotations.enabled) {
+      const reserve = !blank && (this.annotations.reserveEmptyColumn || this.annotations.pending.length > 0)
+      page.classList.toggle("h2p-page-annotated", reserve)
+      const main = document.createElement("div")
+      main.className = "h2p-main-flow"
+      main.append(content, footnoteArea)
+      annotationArea = document.createElement("aside")
+      annotationArea.className = "h2p-annotations"
+      annotationArea.classList.add(...(this.request.annotations?.className ?? "").split(/[\t\n\f\r ]+/).filter(Boolean))
+      annotationArea.hidden = !reserve
+      annotationArea.setAttribute("aria-label", "批注")
+      pageContent.append(main, annotationArea)
+    } else pageContent.append(content, footnoteArea)
     page.append(pageContent)
     this.output.append(page)
     this.page = page
@@ -132,9 +155,17 @@ export class PageWriter {
     this.pageContent = pageContent
     this.content = content
     this.footnoteArea = footnoteArea
-    this.pathClones = new WeakMap()
+    this.pathClones = new Map()
+    this.transformed.clear()
     this.items = 0
+    this.annotationPage = undefined
     if (blank) return
+    if (annotationArea) {
+      this.annotationPage = new AnnotationPage(this.annotations, annotationArea, content,
+        Number(page.dataset.pageNumber), this.metrics, this.warnings)
+      this.annotationPage.layout()
+      if (this.annotationPage.hasContent) this.items = 1
+    }
     const continuation = this.footnotes.placeContinuations(
       this.pendingFootnotes,
       this.footnoteArea,
@@ -185,6 +216,9 @@ export class PageWriter {
       if (blank) {
         this.page.dataset.pageBlank = "true"
         this.page.classList.add("h2p-page-blank")
+        this.page.classList.remove("h2p-page-annotated")
+        if (this.annotationPage) this.annotationPage.area.hidden = true
+        this.annotationPage = undefined
       }
       this.layoutPage()
     }
@@ -273,18 +307,42 @@ export class PageWriter {
     return this.footnotes.hasBlockPolicy(source)
   }
 
-  hasLineFootnote(source: LayoutElement) {
-    return this.footnotes.hasLinePolicy(source)
+  hasLineAttachment(source: LayoutElement) {
+    return this.footnotes.hasLinePolicy(source) || this.annotations.hasAnchor(source)
   }
 
-  lineFootnoteOffsets(source: HTMLElement) {
-    return this.footnotes.linePolicyOffsets(source)
+  lineAttachmentOffsets(source: HTMLElement) {
+    return [...new Set([...this.footnotes.linePolicyOffsets(source), ...this.annotations.offsets(source)])].sort((a, b) => a - b)
+  }
+
+  bodyWidthFor(fragment: Element, nextPage = false) {
+    const number = Number(this.page.dataset.pageNumber) + (nextPage ? 1 : 0)
+    const page = this.pageRules.forPage(this.pageName, number, false)
+    const reserve = this.annotations.reserveEmptyColumn || (nextPage
+      ? this.annotationPage?.needsColumnAfter(fragment)
+      : this.annotationPage?.needsColumn || this.annotations.visibleIds(fragment).length > 0)
+    return this.annotations.bodyWidth(page.width - page.margins.left - page.margins.right, !!reserve)
   }
 
   fitsCurrent(source: LayoutElement, node: LayoutElement) {
     const bodyFits = fitsPage(this.content, node, this.needsVisualScan(source), this.metrics)
     this.metrics.geometryReads += 1
-    return bodyFits && this.pageContent.scrollHeight <= this.pageContent.clientHeight + 1
+    return bodyFits && this.pageContent.scrollHeight <= this.pageContent.clientHeight + 1 &&
+      (this.annotations.reserveEmptyColumn || !this.annotations.enabled || this.content.scrollWidth <= this.content.clientWidth + 1 &&
+        this.footnoteArea.scrollWidth <= this.footnoteArea.clientWidth + 1 && this.fitsFootnoteLayout() && fitsPage(this.content, this.content, true, this.metrics))
+  }
+
+  private syncAnnotationColumn() {
+    if (!this.annotationPage) return
+    const reserve = this.annotations.reserveEmptyColumn || this.annotationPage.needsColumn
+    if (reserve === this.page.classList.contains("h2p-page-annotated")) return
+    this.page.classList.toggle("h2p-page-annotated", reserve)
+    this.annotationPage.area.hidden = !reserve
+    this.layoutPage()
+    for (const [source, clone] of this.pathClones) {
+      if (this.styleOf(source).display === "grid") decorateLayoutContainer(source, clone)
+    }
+    for (const finalize of this.transformed.values()) finalize()
   }
 
   tryPlace(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
@@ -310,11 +368,14 @@ export class PageWriter {
     const targetPath = this.target(path, source)
     const target = targetPath.parent
     target.append(mounted.node)
+    if (mounted.node !== clone) this.transformed.set(mounted.node, mounted.finalize)
     let footnoteStage: FootnoteStage | undefined
     let active = true
     let dirty = true
     const sync = () => {
       if (!dirty) return
+      this.syncAnnotationColumn()
+      if (this.annotations.enabled && !this.annotations.reserveEmptyColumn && source instanceof HTMLElement && clone instanceof HTMLElement) resizeLayoutFragment(source, clone)
       mounted.finalize()
       if (footnoteStage) footnoteStage.sync(mounted.node)
       else footnoteStage = this.startFootnoteStage(mounted.node)
@@ -329,7 +390,7 @@ export class PageWriter {
         // Other active trials can change the shared page's footnote reservation.
         dirty = true
         sync()
-        return footnoteStage!.allowsCommit() && this.fitsCurrent(source, mounted.node)
+        return footnoteStage!.allowsCommit() && this.fitsCurrent(source, mounted.node) && (this.annotationPage?.layout() ?? true)
       },
       commit: () => {
         if (!active) return
@@ -345,7 +406,10 @@ export class PageWriter {
         active = false
         footnoteStage?.dispose()
         mounted.node.remove()
+        this.transformed.delete(mounted.node)
         this.discardEmptyPath(targetPath.created)
+        this.syncAnnotationColumn()
+        this.annotationPage?.layout()
       }
     }
   }
@@ -361,12 +425,16 @@ export class PageWriter {
     if (this.request.oversizeMode === "error") {
       throw new PageweftError("CONTENT_OVERSIZE", "layout", `${label} (${this.refOf(source)}) 超出单页；请拆分内容或明确允许缩放`)
     }
+    target.append(clone)
+    this.syncAnnotationColumn()
+    if (this.annotations.enabled && !this.annotations.reserveEmptyColumn && source instanceof HTMLElement && clone instanceof HTMLElement) resizeLayoutFragment(source, clone)
     if (this.request.oversizeMode === "scale") {
       const ratio = scaleInto(clone, target, this.content, this.metrics)
       if (ratio < (this.request.minScale ?? 0)) {
         throw new PageweftError("CONTENT_OVERSIZE", "layout", `${label} (${this.refOf(source)}) 需要缩放至 ${(ratio * 100).toFixed(1)}%，低于 minScale ${this.request.minScale}`)
       }
       const footnoteStage = this.startFootnoteStage(clone)
+      this.requireAnnotationsFit()
       this.items += 1
       this.metrics.materializedFragments += 1
       this.commitPath(path)
@@ -382,8 +450,8 @@ export class PageWriter {
       return
     }
 
-    target.append(clone)
     const footnoteStage = this.startFootnoteStage(clone)
+    this.requireAnnotationsFit()
     this.items += 1
     this.metrics.materializedFragments += 1
     this.commitPath(path)
@@ -401,6 +469,12 @@ export class PageWriter {
     this.decisions.push(Object.freeze(decision))
   }
 
+  private requireAnnotationsFit() {
+    if (this.annotationPage && !this.annotationPage.layout()) {
+      throw new PageweftError("CONTENT_OVERSIZE", "layout", "正文锚点与批注首段无法同页排入；请拆分正文或批注")
+    }
+  }
+
   removeEmptyTail() {
     if (this.serializedPages.length > 0 && this.items === 0 && this.page.dataset.pageBlank !== "true") {
       this.page.remove()
@@ -413,12 +487,14 @@ export class PageWriter {
       this.content = this.page.querySelector<HTMLElement>(".h2p-page-body")!
       this.footnoteArea = this.page.querySelector<HTMLElement>(".h2p-footnotes")!
       this.pageName = this.page.dataset.pageName ?? ""
+      this.annotationPage = undefined
       this.layoutPage()
       this.items = 1
     }
   }
 
   serializeCurrent(complete: boolean) {
+    this.annotationPage?.seal()
     if (complete) this.page.classList.add("h2p-page-complete")
     const html = this.page.outerHTML
     this.page.replaceChildren()
@@ -428,7 +504,11 @@ export class PageWriter {
 
   async finalize() {
     const startedAt = performance.now()
-    while (this.pendingFootnotes.length > 0) this.addPage()
+    this.annotationPage?.seal()
+    while (this.pendingFootnotes.length > 0 || this.annotations.pending.length > 0) {
+      this.addPage()
+      this.annotationPage?.seal()
+    }
     this.serializeCurrent(false)
     const template = document.createElement("template")
     template.innerHTML = this.serializedPages.join("")
@@ -436,6 +516,9 @@ export class PageWriter {
     this.pages = [...this.output.children]
       .filter((page): page is HTMLElement => page instanceof HTMLElement)
     this.pageLayouts.length = this.pages.length
+    for (const id of this.annotations.records.keys()) {
+      if (!this.annotations.placed.has(id)) this.warnings.push(`批注 ${id} 没有可见正文锚点，未显示在右栏`)
+    }
     const sheetStyle = document.createElement("style")
     sheetStyle.dataset.pageweftSheets = ""
     sheetStyle.textContent = this.pageRules.printCss()

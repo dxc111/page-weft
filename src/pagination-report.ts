@@ -59,6 +59,13 @@ const diagnostics = Schema.Struct({
       display: Schema.optional(Schema.String), fragment: Schema.optional(Schema.String)
     }))
   }),
+  annotations: Schema.optional(Schema.Struct({
+    defined: count, placed: count, continuationCount: count,
+    pages: Schema.Array(Schema.Struct({
+      page: count, id: Schema.String, anchorPage: count, anchorY: number,
+      top: number, height: number, fragment: Schema.String
+    }))
+  })),
   warningCount: count, decisionCount: count, decisions: Schema.Array(decision), performance,
   preparation: Schema.optional(Schema.Struct({ failures: Schema.Array(failure) })),
   browser: Schema.optional(Schema.Struct({

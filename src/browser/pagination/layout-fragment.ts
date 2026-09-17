@@ -159,6 +159,36 @@ const appendRow = (shell: HTMLElement, plan: LayoutPlan, row: Row, start: number
   return nodes.map(node => node.clone)
 }
 
+/** Re-resolve frozen tracks after an adaptive annotation column changes the source width. */
+export const resizeLayoutFragment = (source: HTMLElement, shell: HTMLElement) => {
+  if (!shell.dataset.h2pLayout) return
+  if (shell.children.length === 0) return
+  // ponytail: remeasure each adaptive trial; cache source plans only if profiling warrants it.
+  const plan = layoutPlan(source)
+  if (!plan) return
+  const items = plan.rows.flatMap(row => row.items)
+  const nodes = [...shell.children] as HTMLElement[]
+  const selected = nodes.map(node => items.find(item => item.index === Number(node.dataset.h2pLayoutOrder)))
+  if (selected.some(item => !item)) return
+  const from = shell.dataset.h2pContainerFragment === "start" ? 0 : Math.min(...selected.map(item => item!.row))
+  if (plan.display === "grid") {
+    shell.style.setProperty("grid-template-columns", plan.columns, "important")
+    const to = Math.max(...selected.map(item => item!.end))
+    shell.style.setProperty("grid-template-rows", plan.tracks.sizes.slice(from, to)
+      .map(size => shell.dataset.h2pLayoutSplit ? "auto" : `${size}px`).join(" "), "important")
+  }
+  nodes.forEach((node, index) => {
+    const item = selected[index]!
+    if (plan.display === "grid") {
+      node.style.setProperty("grid-column", `${item.column + 1} / ${item.columnEnd + 1}`, "important")
+      node.style.setProperty("grid-row", `${item.row - from + 1} / ${item.end - from + 1}`, "important")
+    } else {
+      node.style.setProperty("width", `${item.width}px`, "important")
+      if (!shell.dataset.h2pLayoutSplit) node.style.setProperty("height", `${item.height}px`, "important")
+    }
+  })
+}
+
 const rowBreak = (row: Row, edge: "breakBefore" | "breakAfter") =>
   row.items.map(item => getComputedStyle(item.source)[edge]).find(forcedBreak)
 
@@ -180,6 +210,7 @@ function* splitRow(plan: LayoutPlan, start: number, writer: PageWriter, path: Re
   while (maps.some((map, index) => offsets[index]! < map.boundaries.length - 1)) {
     const shell = shellFor(plan, start === 0 && first)
     const nodes = appendRow(shell, plan, row, start)
+    shell.dataset.h2pLayoutSplit = "true"
     if (plan.display === "grid") shell.style.setProperty("grid-template-rows", "auto", "important")
     const trial = writer.startTrial(plan.source, shell, path), ends = [...offsets]
     const replace = (index: number, end: number) => {
@@ -190,6 +221,7 @@ function* splitRow(plan: LayoutPlan, start: number, writer: PageWriter, path: Re
         const value = previous.style.getPropertyValue(property)
         if (value) piece.style.setProperty(property, value, "important")
       }
+      piece.dataset.h2pLayoutOrder = previous.dataset.h2pLayoutOrder!
       trial.update(() => previous.replaceWith(piece))
       nodes[index] = piece
     }
@@ -299,6 +331,7 @@ export const canContinueLayoutChild = (source: HTMLElement) => {
 export const layoutLead = (plan: LayoutPlan, lead: (source: LayoutElement) => LayoutElement) => {
   const shell = shellFor(plan, true), row = plan.rows[0]!
   const nodes = appendRow(shell, plan, row, 0)
+  shell.dataset.h2pLayoutSplit = "true"
   setRows(shell, plan, 0, 1)
   if (plan.display === "grid") shell.style.setProperty("grid-template-rows", "auto", "important")
   row.items.forEach((item, index) => {
@@ -307,6 +340,7 @@ export const layoutLead = (plan: LayoutPlan, lead: (source: LayoutElement) => La
       const value = node.style.getPropertyValue(name)
       if (value) piece.style.setProperty(name, value, "important")
     }
+    piece.dataset.h2pLayoutOrder = node.dataset.h2pLayoutOrder!
     node.replaceWith(piece)
   })
   return shell

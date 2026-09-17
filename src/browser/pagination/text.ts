@@ -132,12 +132,9 @@ const lineCount = (
   const priority = writer.source.style.getPropertyPriority("width")
   // A source range keeps its old line positions. The same suffix can occupy fewer
   // lines when it starts at the next page's left edge (or on a wider named page).
-  if (nextPage) {
-    const page = writer.pageRules.forPage(writer.pageName, Number(writer.page.dataset.pageNumber) + 1, false)
-    writer.source.style.setProperty("width", `${page.width - page.margins.left - page.margins.right}mm`, "important")
-  }
   source.replaceWith(piece)
   try {
+    writer.source.style.setProperty("width", `${writer.bodyWidthFor(piece, nextPage)}mm`, "important")
     const range = document.createRange()
     range.selectNodeContents(piece)
     const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0)
@@ -149,7 +146,7 @@ const lineCount = (
     }, [] as number[]).length
   } finally {
     piece.replaceWith(source)
-    if (nextPage) writer.source.style.setProperty("width", width, priority)
+    writer.source.style.setProperty("width", width, priority)
   }
 }
 
@@ -172,7 +169,7 @@ export const linePolicyBreak = (
   endIndex: number,
   writer: PageWriter
 ) => {
-  for (const offset of writer.lineFootnoteOffsets(source)) {
+  for (const offset of writer.lineAttachmentOffsets(source)) {
     const callIndex = boundaryAtOrBefore(map.boundaries, offset)
     if (callIndex < endIndex || callIndex <= startIndex) continue
     const callTop = lineTopAt(map, callIndex, writer.metrics)
@@ -270,8 +267,17 @@ function* bestEndForPage(
   // A complete remainder needs no break preference or widow adjustment.
   if (best === map.boundaries.length - 1) return best
   const preferred = preferredBreak(map, startIndex, best)
-  const ruled = yield* applyLineRules(source, map, startIndex, preferred, writer, lineRules)
-  return linePolicyBreak(source, map, startIndex, ruled, writer)
+  if (writer.annotations.reserveEmptyColumn || !writer.annotations.enabled) {
+    const ruled = yield* applyLineRules(source, map, startIndex, preferred, writer, lineRules)
+    return linePolicyBreak(source, map, startIndex, ruled, writer)
+  }
+  const candidate = fragment(source, map, map.boundaries[startIndex]!, map.boundaries[preferred]!)
+  const trial = writer.startTrial(source, candidate, path)
+  try {
+    trial.fits() // Keep annotation continuations available while measuring next-page widows.
+    const ruled = yield* applyLineRules(source, map, startIndex, preferred, writer, lineRules)
+    return linePolicyBreak(source, map, startIndex, ruled, writer)
+  } finally { trial.dispose() }
 }
 
 export const canSplitText = (element: HTMLElement) => {

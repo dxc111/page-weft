@@ -4,6 +4,7 @@ import { sanitizeSnapshot } from "../sanitize-snapshot.js"
 import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 import { installStyles } from "./styles.js"
 import { prepareFootnotes, translateFootnoteCss } from "./footnotes.js"
+import { Annotations } from "./annotations.js"
 import type { PaginationMetrics } from "./metrics.js"
 import type { PaginationDecision } from "../../pagination-report.js"
 import { PageweftError } from "../../errors.js"
@@ -220,8 +221,13 @@ export const prepareLayoutSource = async (
   }
   customize?.(source, sourceCss)
   prepareSections(source, request)
+  const annotations = new Annotations(source, request, warnings)
   const footnotes = prepareFootnotes(source, warnings, translatedCss.found)
   const snapshot = indexSnapshot(source)
+  if (annotations.enabled) {
+    const first = pageRules.forPage(snapshot.styleOf(source).pageStart, 1)
+    source.style.setProperty("width", `${annotations.bodyWidth(first.width - first.margins.left - first.margins.right)}mm`, "important")
+  }
   imageResults.forEach((result, index) => {
     const image = images[index]!
     if (result.status === "fulfilled" && image.naturalWidth > 0) return
@@ -242,5 +248,5 @@ export const prepareLayoutSource = async (
   }
   metrics.geometryReads += 1
   const sourceHeight = source.getBoundingClientRect().height
-  return { source, output, snapshot, pageGeometry, pageRules, footnotes, sourceHeight }
+  return { source, output, snapshot, pageGeometry, pageRules, footnotes, annotations, sourceHeight }
 }

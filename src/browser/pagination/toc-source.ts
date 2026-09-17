@@ -81,7 +81,7 @@ export const prepareToc = (source: HTMLElement, options: TocOptions, visible = t
     const collect = () => {
       let serial = 1
       return treeFrom([...source.querySelectorAll<HTMLElement>(options.selector ?? (visible ? "h1,h2,h3" : "h1,h2,h3,h4,h5,h6"))]
-        .filter((node) => !node.closest(directorySelector) && isVisible(node, source))
+        .filter((node) => !node.closest(`${directorySelector}, [data-pageweft-annotation]`) && isVisible(node, source))
         .map((node) => {
           if (!node.id) {
             while (ids.has(`pageweft-heading-${serial}`)) serial++

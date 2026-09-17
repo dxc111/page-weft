@@ -45,6 +45,12 @@ export const collectPaginationReport = (writer: PageWriter, pageGeometry: PageGe
     .find((area): area is HTMLElement => area !== null)
   const footnoteAreaStyle = firstFootnoteArea ? getComputedStyle(firstFootnoteArea) : undefined
   const warningCount = warnings.length
+  const annotationPages = writer.pages.flatMap((page, index) =>
+    [...page.querySelectorAll<HTMLElement>(".h2p-annotation")].map(item => ({
+      page: index + 1, id: item.dataset.annotationId!, anchorPage: Number(item.dataset.annotationAnchorPage),
+      anchorY: Number(item.dataset.annotationAnchorY), top: Number(item.dataset.annotationTop),
+      height: Number(item.dataset.annotationHeight), fragment: item.dataset.annotationFragment!
+    })))
   const decisionCount = decisions.length
   const report: PaginationReport = {
     pageCount: writer.pages.length,
@@ -81,6 +87,11 @@ export const collectPaginationReport = (writer: PageWriter, pageGeometry: PageGe
         calls: footnoteCalls.slice(0, 100),
         pages: footnotePages.slice(0, 100)
       },
+      ...(writer.annotations.enabled ? { annotations: {
+        defined: writer.annotations.records.size, placed: writer.annotations.placed.size,
+        continuationCount: annotationPages.filter(item => ["middle", "last"].includes(item.fragment)).length,
+        pages: annotationPages.slice(0, 100)
+      } } : {}),
       warningCount,
       decisionCount,
       decisions: decisions.slice(0, 100),

@@ -53,6 +53,16 @@ html, body { margin: 0 !important; padding: 0 !important; background: transparen
   border-top: .2mm solid currentColor;
 }
 .h2p-footnotes:empty { display: none !important; }
+.h2p-page-annotated > .h2p-page-content { flex-direction: row !important; gap: var(--h2p-annotation-gap) !important; }
+.h2p-main-flow { flex: 1 1 0 !important; min-width: 0 !important; height: 100% !important; display: flex !important; flex-direction: column !important; }
+.h2p-annotations { flex: 0 0 var(--h2p-annotation-width) !important; height: 100% !important; position: relative !important; box-sizing: border-box !important; }
+.h2p-annotations[hidden] { display: none !important; }
+:where(.h2p-annotations) { font-size: .82em; line-height: 1.4; }
+.h2p-annotation { position: absolute !important; top: 0; left: 0 !important; width: 100% !important; margin: 0 !important; box-sizing: border-box !important; display: flow-root !important; overflow-wrap: anywhere; }
+.h2p-annotation-body { margin: 0 !important; display: flow-root; }
+.h2p-annotation-continuation, .h2p-annotation-next { font-size: .85em; opacity: .7; }
+.h2p-annotation-continuation::before { content: var(--pageweft-annotation-continuation, "(续) "); }
+.h2p-annotation-next::before { content: var(--pageweft-annotation-next, "(下页续)"); }
 .h2p-footnote { display: grid !important; grid-template-columns: max-content minmax(0, 1fr) !important; gap: .5em !important; }
 .h2p-footnote[data-h2p-footnote-display="inline"],
 .h2p-footnote[data-h2p-footnote-display="compact"] {
