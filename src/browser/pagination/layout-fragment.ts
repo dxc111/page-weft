@@ -11,7 +11,7 @@ const avoid = (value: string) => value === "avoid" || value === "avoid-page"
 type Tracks = { sizes: number[]; positions: number[]; lines: Map<string, number> }
 type Item = { source: LayoutElement; index: number; row: number; end: number; column: number; columnEnd: number; width: number; height: number }
 type Row = { start: number; end: number; items: Item[] }
-export type LayoutPlan = { source: HTMLElement; display: string; width: number; columns: string; tracks: Tracks; rows: Row[] }
+export type LayoutPlan = { source: HTMLElement; display: string; width: number; columns: string; tracks: Tracks; rows: Row[]; items: Map<number, Item> }
 
 const tracks = (value: string, gap: number, extent: number, alignment: string): Tracks | undefined => {
   if (!value || /subgrid|masonry|repeat\(|none/.test(value)) return
@@ -116,7 +116,8 @@ export const layoutPlan = (source: HTMLElement): LayoutPlan | undefined => {
     if (last && item.row < last.end - epsilon) { last.end = Math.max(last.end, item.end); last.items.push(item) }
     else groups.push({ start: item.row, end: item.end, items: [item] })
   }
-  return { source, display, width: box.width, columns: columns ? style.gridTemplateColumns : "", tracks: rows ?? { sizes: [], positions: [], lines: new Map() }, rows: groups }
+  return { source, display, width: box.width, columns: columns ? style.gridTemplateColumns : "", tracks: rows ?? { sizes: [], positions: [], lines: new Map() }, rows: groups,
+    items: new Map(items.map(item => [item.index, item])) }
 }
 
 const shellFor = (plan: LayoutPlan, first: boolean) => {
@@ -160,15 +161,10 @@ const appendRow = (shell: HTMLElement, plan: LayoutPlan, row: Row, start: number
 }
 
 /** Re-resolve frozen tracks after an adaptive annotation column changes the source width. */
-export const resizeLayoutFragment = (source: HTMLElement, shell: HTMLElement) => {
-  if (!shell.dataset.h2pLayout) return
-  if (shell.children.length === 0) return
-  // ponytail: remeasure each adaptive trial; cache source plans only if profiling warrants it.
-  const plan = layoutPlan(source)
+export const resizeLayoutFragment = (plan: LayoutPlan | undefined, shell: HTMLElement) => {
   if (!plan) return
-  const items = plan.rows.flatMap(row => row.items)
   const nodes = [...shell.children] as HTMLElement[]
-  const selected = nodes.map(node => items.find(item => item.index === Number(node.dataset.h2pLayoutOrder)))
+  const selected = nodes.map(node => plan.items.get(Number(node.dataset.h2pLayoutOrder)))
   if (selected.some(item => !item)) return
   const from = shell.dataset.h2pContainerFragment === "start" ? 0 : Math.min(...selected.map(item => item!.row))
   if (plan.display === "grid") {
@@ -267,7 +263,7 @@ export function* layoutPaginationSteps(
   let start = 0
   while (start < plan.rows.length) {
     // Page rules can change the available width; resolve tracks in that page's source layout.
-    const resized = Math.abs(plan.source.getBoundingClientRect().width - plan.width) > epsilon ? layoutPlan(plan.source) : undefined
+    const resized = Math.abs(plan.source.getBoundingClientRect().width - plan.width) > epsilon ? writer.layoutPlan(plan.source) : undefined
     // A changed flex line topology cannot reuse a row cursor safely.
     if (resized && resized.rows.length === plan.rows.length && resized.rows.every((row, index) =>
       row.items.map(item => item.index).join() === plan.rows[index]!.items.map(item => item.index).join())) plan = resized

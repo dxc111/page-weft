@@ -14,7 +14,7 @@ const anchorRect = (call: Element) => {
   if (getComputedStyle(call).visibility !== "visible") return undefined
   const range = document.createRange()
   range.selectNodeContents(call)
-  return [...range.getClientRects(), ...call.getClientRects()].find(rect => rect.height > 0)
+  return [...range.getClientRects()].find(rect => rect.height > 0) ?? [...call.getClientRects()].find(rect => rect.height > 0)
 }
 
 type Record = { id: string; body: HTMLElement; map: ReturnType<typeof textMap>; atomic: boolean }
@@ -50,6 +50,8 @@ export class Annotations {
   readonly widthMm: number
   readonly gapMm: number
   readonly noteGap: number
+  // Relational selectors can change source or note styles as body trials mount.
+  readonly contextualStyles = /:has\(/i.test(document.querySelector("[data-h2p-source-style]")?.textContent ?? "")
 
   constructor(private readonly source: HTMLElement, readonly request: RenderRequest, warnings: string[]) {
     this.widthMm = request.annotations?.widthMm ?? 34
@@ -96,22 +98,27 @@ export class Annotations {
   }
 
   hasAnchor(source: Element) {
+    if (!this.enabled) return false
     return references(source).some(call => idsOf(call).some(id => this.records.has(id) && !this.placed.has(id)))
   }
 
   visibleIds(source: Element) {
+    if (!this.enabled) return []
     // Source measurement is offscreen and normally hidden; preserve author visibility rules below it.
     const value = this.source.style.getPropertyValue("visibility")
     const priority = this.source.style.getPropertyPriority("visibility")
     this.source.style.setProperty("visibility", "visible", "important")
     try {
-      return references(source).filter(call => anchorRect(call))
-        .flatMap(idsOf).filter(id => this.records.has(id) && !this.placed.has(id))
+      return references(source).flatMap(call => {
+        const ids = idsOf(call).filter(id => this.records.has(id) && !this.placed.has(id))
+        return ids.length && anchorRect(call) ? ids : []
+      })
     } finally { this.source.style.setProperty("visibility", value, priority) }
   }
 
   offsets(source: HTMLElement) {
     const offsets: number[] = []
+    if (!this.enabled) return offsets
     const walker = document.createTreeWalker(source, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
     let offset = 0, node: Node | null = source
     do {
@@ -128,6 +135,8 @@ export class AnnotationPage {
   private pieces: Piece[] = []
   private valid = true
   private sealed = false
+  private measurementContext = ""
+  private readonly measurements = new Map<string, Piece>()
 
   constructor(readonly notes: Annotations, readonly area: HTMLElement, readonly body: HTMLElement,
     readonly page: number, readonly metrics: PaginationMetrics, readonly warnings: string[]) {
@@ -146,15 +155,17 @@ export class AnnotationPage {
   private anchors() {
     const anchors = new Map<string, DOMRect>()
     for (const call of references(this.body)) {
+      const ids = idsOf(call).filter(id => this.notes.records.has(id) && !this.notes.placed.has(id) && !anchors.has(id))
+      if (ids.length === 0) continue
       const anchor = anchorRect(call)
       this.metrics.geometryReads++
       if (!anchor) continue
-      for (const id of idsOf(call)) if (this.notes.records.has(id) && !this.notes.placed.has(id) && !anchors.has(id)) anchors.set(id, anchor)
+      for (const id of ids) anchors.set(id, anchor)
     }
     return anchors
   }
 
-  private item(cursor: Cursor, end: number): HTMLElement {
+  private item(cursor: Cursor, end: number, continued = true): HTMLElement {
     const record = this.notes.records.get(cursor.id)!
     const last = record.map.boundaries.length - 1
     const node = document.createElement("div")
@@ -174,7 +185,7 @@ export class AnnotationPage {
       node.append(label)
     }
     node.append(content)
-    if (end < last) {
+    if (continued && end < last) {
       const label = document.createElement("div")
       label.className = "h2p-annotation-next"
       label.setAttribute("aria-label", "批注下页继续")
@@ -183,8 +194,11 @@ export class AnnotationPage {
     return node
   }
 
-  private measure(cursor: Cursor, end: number): Piece {
-    const node = this.item(cursor, end)
+  private measure(cursor: Cursor, end: number, continued = true): Piece {
+    const key = JSON.stringify([cursor.id, cursor.start, end, continued, this.area.childElementCount, cursor.anchorY])
+    const cached = this.measurements.get(key)
+    if (cached) return { ...cached, cursor }
+    const node = this.item(cursor, end, continued)
     this.area.append(node)
     this.metrics.geometryReads += 3
     let height = node.getBoundingClientRect().height
@@ -209,7 +223,9 @@ export class AnnotationPage {
       }
     }
     node.remove()
-    return { cursor, end, node, height, width, scale }
+    const piece = { cursor, end, node, height, width, scale }
+    this.measurements.set(key, piece)
+    return piece
   }
 
   private minimum(cursor: Cursor) {
@@ -217,23 +233,42 @@ export class AnnotationPage {
     const last = record.map.boundaries.length - 1
     if (record.atomic) return this.measure(cursor, last)
     let end = cursor.start + 1
-    while (end < last && !record.map.text.slice(record.map.boundaries[cursor.start], record.map.boundaries[end]).trim()) end++
+    while (end < last && !record.map.text.slice(record.map.boundaries[end - 1], record.map.boundaries[end]).trim()) end++
     return this.measure(cursor, end)
   }
 
-  private fit(cursor: Cursor, height: number): Piece | undefined {
+  private fit(cursor: Cursor, height: number, minimum = this.minimum(cursor)): Piece | undefined {
     const record = this.notes.records.get(cursor.id)!
     const last = record.map.boundaries.length - 1
-    const whole = this.measure(cursor, last)
-    if (whole.height <= height + epsilon && whole.width <= this.area.clientWidth + epsilon) return whole
-    if (record.atomic) return undefined
-    const minimum = this.minimum(cursor)
-    if (minimum.height > height + epsilon || minimum.width > this.area.clientWidth + epsilon) return undefined
-    let low = minimum.end, high = last - 1, best = minimum
+    const width = this.area.clientWidth
+    const fits = (piece: Piece) => piece.height <= height + epsilon && piece.width <= width + epsilon
+    if (record.atomic) return fits(minimum) ? minimum : undefined
+    // Bound probes by this page's capacity instead of laying out the entire remaining suffix.
+    let end = Math.min(last, Math.max(minimum.end, cursor.start + 128))
+    let best = minimum
+    for (;;) {
+      const piece = this.measure(cursor, end)
+      if (!fits(piece)) break
+      if (end === last) return piece
+      best = piece
+      end = Math.min(last, cursor.start + (end - cursor.start) * 2)
+    }
+    // A tall continuation label must not force a split when the complete note would fit.
+    // Probe without that label until the text alone overflows or reaches the end.
+    let completeEnd = end
+    while (completeEnd < last && fits(this.measure(cursor, completeEnd, false))) {
+      completeEnd = Math.min(last, cursor.start + (completeEnd - cursor.start) * 2)
+      if (completeEnd === last) {
+        const whole = this.measure(cursor, last)
+        if (fits(whole)) return whole
+      }
+    }
+    if (!fits(minimum)) return undefined
+    let low = best.end + 1, high = end - 1
     while (low <= high) {
       const middle = Math.floor((low + high) / 2)
       const piece = this.measure(cursor, middle)
-      if (piece.height <= height + epsilon && piece.width <= this.area.clientWidth + epsilon) { best = piece; low = middle + 1 }
+      if (fits(piece)) { best = piece; low = middle + 1 }
       else high = middle - 1
     }
     const preferred = Math.max(minimum.end, preferredBreak(record.map, cursor.start, best.end))
@@ -250,6 +285,12 @@ export class AnnotationPage {
     if (anchors.size === 0 && this.incoming.length === 0) return true
     const rect = this.area.getBoundingClientRect()
     this.metrics.geometryReads++
+    // Page-local entries cannot cross named pages. Refresh if a trial changes this page's geometry or inherited style.
+    const style = getComputedStyle(this.area), page = this.area.closest<HTMLElement>(".h2p-page")!
+    const context = JSON.stringify([this.area.clientWidth, this.area.clientHeight, page.dataset.pageName, page.className, page.style.cssText,
+      this.area.className, this.area.style.cssText, style.font, style.letterSpacing, style.wordSpacing, style.whiteSpace, style.writingMode,
+      style.direction, style.getPropertyValue("--pageweft-annotation-continuation"), style.getPropertyValue("--pageweft-annotation-next")])
+    if (this.notes.contextualStyles || context !== this.measurementContext) { this.measurements.clear(); this.measurementContext = context }
     let offset = 0
     const gap = this.notes.noteGap
     for (let index = 0; index < this.incoming.length; index++) {
@@ -279,7 +320,7 @@ export class AnnotationPage {
     for (let index = 0; index < fresh.length; index++) {
       const cursor = fresh[index]!
       reserved -= minimums[index]!.height
-      const piece = this.fit(cursor, available - reserved)!
+      const piece = this.fit(cursor, available - reserved, minimums[index]!)!
       if (!piece) { this.valid = false; return false }
       pieces.push(piece)
       available -= piece.height + gap
@@ -293,6 +334,8 @@ export class AnnotationPage {
   }
 
   private place(piece: Piece, top: number) {
+    piece.node.dataset.annotationAnchorPage = String(piece.cursor.anchorPage)
+    piece.node.dataset.annotationAnchorY = String(piece.cursor.anchorY)
     piece.node.style.top = `${top}px`
     piece.node.dataset.annotationTop = String(top)
     piece.node.dataset.annotationHeight = String(piece.height)

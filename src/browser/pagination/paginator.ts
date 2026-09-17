@@ -13,7 +13,7 @@ import {
 import { canPaginateTable, tablePaginationSteps } from "./table.js"
 import { canSplitText, textPaginationSteps } from "./text.js"
 import { keepTogether } from "./keep-together.js"
-import { canContinueLayoutChild, layoutPlan, layoutPaginationSteps } from "./layout-fragment.js"
+import { canContinueLayoutChild, layoutPaginationSteps } from "./layout-fragment.js"
 import {
   completeLayout,
   cooperativeScheduler,
@@ -75,6 +75,19 @@ const childTasks = (
   return tasks
 }
 
+function* waitForPage(source: LayoutElement, writer: PageWriter, path: ReadonlyArray<HTMLElement>, label?: string): LayoutIterator {
+  // A body block can wait behind many pages of note continuations; each page shares the normal budget.
+  while (writer.items > 0) {
+    writer.nextPage()
+    if (writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) return true
+    yield
+  }
+  if (!writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
+    writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path, label)
+  }
+  return true
+}
+
 const placeElement = (
   source: LayoutElement,
   writer: PageWriter,
@@ -107,20 +120,8 @@ const placeElement = (
   }
 
   if (writer.hasBlockFootnote(source)) {
-    // New pages can already contain pending footnotes. Keep advancing until
-    // the block and the start of its note fit, or reach a genuinely empty page.
-    while (writer.items > 0) {
-      writer.nextPage()
-      if (writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
-        if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
-        return
-      }
-    }
-    if (!writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
-      writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path, "footnote-policy block")
-    }
-    if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
-    return
+    return [{ source, iterator: waitForPage(source, writer, path, "footnote-policy block"),
+      breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
   }
 
   if (source instanceof HTMLTableElement && canPaginateTable(source)) {
@@ -133,7 +134,7 @@ const placeElement = (
 
   const splitText = source instanceof HTMLElement && canSplitText(source)
   if (source instanceof HTMLElement && !splittable && (!avoidBreak(style.breakInside) || forcedInside)) {
-    const plan = layoutPlan(source)
+    const plan = writer.layoutPlan(source)
     if (plan) return [{ source, iterator: layoutPaginationSteps(plan, writer, path),
       breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
   }
@@ -160,14 +161,8 @@ const placeElement = (
   }
 
   if (writer.annotations.hasAnchor(source)) {
-    // An indivisible body item can wait behind several pages of comment continuations.
-    while (writer.items > 0) {
-      writer.nextPage()
-      if (writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
-        if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
-        return
-      }
-    }
+    return [{ source, iterator: waitForPage(source, writer, path),
+      breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
   } else if (writer.items > 0) writer.nextPage()
   writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path)
   if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
@@ -218,6 +213,7 @@ export const paginate = async (
     const tasks: PaginationTask[] = [...source.children]
       .filter(isLayoutElement)
       .map((child) => ({ source: child, path: [] }))
+    tasks.push({ iterator: writer.continuationSteps() })
     const run = new LayoutRun<PaginationTask>(
       tasks,
       (task) => {
@@ -238,7 +234,6 @@ export const paginate = async (
     )
     await completeLayout(run, scheduler, metrics)
   })
-  writer.removeEmptyTail()
   source.remove()
   await writer.finalize()
   const pageLabels = resolvePageLabels(request)

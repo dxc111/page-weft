@@ -9,15 +9,16 @@ type UnrefMessagePort = MessagePort & { unref?: () => void }
 messageChannel.port1.onmessage = () => messageQueue.shift()?.()
 ;(messageChannel.port1 as UnrefMessagePort).unref?.()
 ;(messageChannel.port2 as UnrefMessagePort).unref?.()
+export const yieldToTask = (): Promise<void> => new Promise<void>((resolve) => {
+  messageQueue.push(resolve)
+  messageChannel.port2.postMessage(undefined)
+})
 const defaultYield = (): Promise<void> => {
   const scheduler = (globalThis as typeof globalThis & {
     scheduler?: { yield?: () => Promise<void> }
   }).scheduler
   if (typeof scheduler?.yield === "function") return scheduler.yield()
-  return new Promise<void>((resolve) => {
-    messageQueue.push(resolve)
-    messageChannel.port2.postMessage(undefined)
-  })
+  return yieldToTask()
 }
 
 export type LayoutBudget = Readonly<{ maxMilliseconds: number; maxOperations: number }>

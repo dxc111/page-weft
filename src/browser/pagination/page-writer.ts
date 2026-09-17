@@ -5,7 +5,7 @@ import { AnnotationPage, type Annotations } from "./annotations.js"
 import { type FootnoteRegistry } from "./footnotes.js"
 import { fitsPage, scaleInto, wrapTransformed } from "./geometry.js"
 import { decorateListContainer } from "./list.js"
-import { decorateLayoutContainer, resizeLayoutFragment } from "./layout-fragment.js"
+import { decorateLayoutContainer, layoutPlan, resizeLayoutFragment, type LayoutPlan } from "./layout-fragment.js"
 import type { PaginationMetrics } from "./metrics.js"
 import type { LayoutElement } from "./layout-element.js"
 import type { Snapshot } from "./source.js"
@@ -65,6 +65,7 @@ export class PageWriter {
   readonly pageLayouts: PageLayout[] = []
   pageName: string
   private readonly transformed = new Map<LayoutElement, () => void>()
+  private readonly layoutPlans = new WeakMap<HTMLElement, Map<string, LayoutPlan | undefined>>()
 
   constructor(options: PageWriterOptions) {
     const { output, request, warnings, decisions, metrics, needsVisualScan, refOf, styleOf, limits, footnotes } = options
@@ -345,6 +346,25 @@ export class PageWriter {
     for (const finalize of this.transformed.values()) finalize()
   }
 
+  layoutPlan(source: HTMLElement) {
+    if (this.annotations.contextualStyles) return layoutPlan(source)
+    // The prepared source and styles are immutable; pagination only changes its available width.
+    const box = source.getBoundingClientRect()
+    this.metrics.geometryReads++
+    const key = `${this.source.style.width}:${box.width}:${box.height}`
+    let plans = this.layoutPlans.get(source)
+    if (!plans) { plans = new Map(); this.layoutPlans.set(source, plans) }
+    if (!plans.has(key)) plans.set(key, layoutPlan(source))
+    return plans.get(key)
+  }
+
+  private resizeLayoutFragment(source: LayoutElement, clone: LayoutElement) {
+    if (!this.annotations.enabled || this.annotations.reserveEmptyColumn || !(source instanceof HTMLElement) ||
+      !(clone instanceof HTMLElement) || !clone.dataset.h2pLayout || clone.children.length === 0) return
+    // Reapply even a cached plan: failed trials can leave frozen dimensions on surviving nodes.
+    resizeLayoutFragment(this.layoutPlan(source), clone)
+  }
+
   tryPlace(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     const trial = this.startTrial(source, clone, path)
     try {
@@ -375,7 +395,7 @@ export class PageWriter {
     const sync = () => {
       if (!dirty) return
       this.syncAnnotationColumn()
-      if (this.annotations.enabled && !this.annotations.reserveEmptyColumn && source instanceof HTMLElement && clone instanceof HTMLElement) resizeLayoutFragment(source, clone)
+      this.resizeLayoutFragment(source, clone)
       mounted.finalize()
       if (footnoteStage) footnoteStage.sync(mounted.node)
       else footnoteStage = this.startFootnoteStage(mounted.node)
@@ -427,7 +447,7 @@ export class PageWriter {
     }
     target.append(clone)
     this.syncAnnotationColumn()
-    if (this.annotations.enabled && !this.annotations.reserveEmptyColumn && source instanceof HTMLElement && clone instanceof HTMLElement) resizeLayoutFragment(source, clone)
+    this.resizeLayoutFragment(source, clone)
     if (this.request.oversizeMode === "scale") {
       const ratio = scaleInto(clone, target, this.content, this.metrics)
       if (ratio < (this.request.minScale ?? 0)) {
@@ -502,13 +522,19 @@ export class PageWriter {
     this.serializedPages.push(html)
   }
 
-  async finalize() {
-    const startedAt = performance.now()
+  *continuationSteps(): Generator<void, boolean, void> {
+    this.removeEmptyTail()
     this.annotationPage?.seal()
     while (this.pendingFootnotes.length > 0 || this.annotations.pending.length > 0) {
       this.addPage()
       this.annotationPage?.seal()
+      yield
     }
+    return true
+  }
+
+  async finalize() {
+    const startedAt = performance.now()
     this.serializeCurrent(false)
     const template = document.createElement("template")
     template.innerHTML = this.serializedPages.join("")

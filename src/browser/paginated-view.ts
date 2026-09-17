@@ -7,6 +7,7 @@ import browserRuntimeSource from "./runtime-source.js"
 import { prepareSourceHtml, type ScriptExecutionOptions } from "./source-preparation.js"
 import { restoreTocError } from "../toc.js"
 import { DEFAULT_RENDER_TIMEOUT_MS, RenderTask } from "../render-task.js"
+import { yieldToTask } from "./pagination/layout-run.js"
 import { PageweftError, RenderTimeoutError, restoreRenderError } from "../errors.js"
 import { parsePaginationReport } from "../pagination-report.js"
 import { resolveRenderOptions, type RenderOptions } from "../render-options.js"
@@ -139,7 +140,12 @@ export class PaginatedView {
       const runtime = await loadRuntime(frame, task.signal)
       current()
       const renderRequest = { ...input, html: snapshot.html }
-      const coreReport = parsePaginationReport(await task.wait(() => runtime.render(renderRequest)))
+      const coreReport = parsePaginationReport(await task.wait(() => runtime.render(renderRequest, async () => {
+        task.check()
+        // Yield in the host's task queue so iframe continuations cannot starve cancellation timers.
+        await yieldToTask()
+        task.check()
+      })))
       current()
       const report: PaginationReport = {
         ...coreReport,

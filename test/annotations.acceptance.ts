@@ -3,13 +3,18 @@ import { readFile, mkdir, writeFile } from "node:fs/promises"
 import { after, before, describe, it } from "node:test"
 import puppeteer, { type Browser, type Page } from "puppeteer-core"
 import { PDFDocument } from "pdf-lib"
+import { build } from "esbuild"
+import { normalizeRenderRequest, type RenderInput } from "../src/contract.js"
 import type { PaginatedViewRequest } from "../src/index.js"
 import { chromiumExecutable } from "./support/chromium.js"
 import { nodeLibrary } from "./support/library.js"
 
 describe("anchored annotations alongside footnotes", () => {
   let browser: Browser, page: Page
+  let coreBundle: string
   before(async () => {
+    coreBundle = (await build({ entryPoints: ["src/browser/pagination/paginator.ts"], bundle: true,
+      format: "esm", platform: "browser", write: false })).outputFiles[0]!.text
     browser = await puppeteer.launch({ executablePath: await chromiumExecutable(), headless: true })
     page = await browser.newPage()
     const bundle = await readFile("dist/index.js", "utf8")
@@ -57,6 +62,39 @@ describe("anchored annotations alongside footnotes", () => {
 
   const css = "@page{size:110mm 130mm;margin:10mm}body{font:12px/1.5 sans-serif}p{margin:0 0 12px}.comment{font:10px/1.4 sans-serif}"
   const annotations = { widthMm: 25, gapMm: 5, noteGapMm: 2 }
+  const probe = async (input: RenderInput, maxOperations = 1_000_000) => {
+    const isolated = await browser.newPage()
+    try {
+      await isolated.setContent("<!doctype html><html><head></head><body></body></html>")
+      return await isolated.evaluate(async ({ bundle, request, maxOperations }) => {
+        const url = URL.createObjectURL(new Blob([bundle], { type: "text/javascript" }))
+        const { paginate } = await import(url) as typeof import("../src/browser/pagination/paginator.js")
+        URL.revokeObjectURL(url)
+        let sourceItemReads = 0, noteReads = 0, measuredCharacters = 0
+        const rect = Element.prototype.getBoundingClientRect
+        Element.prototype.getBoundingClientRect = { getBoundingClientRect(this: Element) {
+          if (this.classList.contains("card") && this.closest(".h2p-source")) sourceItemReads++
+          if (this.classList.contains("h2p-annotation") && !this.hasAttribute("data-annotation-top")) {
+            noteReads++
+            measuredCharacters += this.textContent?.length ?? 0
+          }
+          return rect.call(this)
+        } }.getBoundingClientRect
+        const yieldedPages: number[] = []
+        try {
+          const report = await paginate(request, { limits: { maxOperations }, scheduler: {
+            budget: { maxMilliseconds: 12, maxOperations: 128 },
+            async yieldControl() {
+              yieldedPages.push(Number(document.querySelector<HTMLElement>(".h2p-page")?.dataset.pageNumber))
+              await new Promise<void>(resolve => setTimeout(resolve, 0))
+            }
+          } })
+          return { sourceItemReads, noteReads, measuredCharacters, yieldedPages, report,
+            text: [...document.querySelectorAll(".h2p-annotation-body")].map(node => node.textContent).join("") }
+        } finally { Element.prototype.getBoundingClientRect = rect }
+      }, { bundle: coreBundle, request: normalizeRenderRequest(input), maxOperations })
+    } finally { await isolated.close() }
+  }
   const assertLayout = (result: Awaited<ReturnType<typeof render>>) => {
     const ids = result.pages.flatMap(sheet => sheet.ids)
     assert.equal(ids.length, new Set(ids).size, "output ids are unique")
@@ -181,6 +219,88 @@ describe("anchored annotations alongside footnotes", () => {
     assert.equal(result.pages.flatMap(sheet => sheet.notes).map(note => note.text).join(""), comment)
     assert.equal(result.pages.flatMap(sheet => sheet.footnotes).map(note => note.text).join(""), footnote)
     assertLayout(result)
+  })
+
+  it("bounds source and note measurements across adaptive trials", async t => {
+    const grid = await probe({ html: '<div class="cards">' + Array.from({ length: 400 }, (_, index) =>
+      `<div class="card" ${index === 0 ? 'data-pageweft-annotation-ref="c"' : ''}>Item ${index}</div>`).join('') +
+      '</div><aside id="c" data-pageweft-annotation>Comment.</aside>', annotations: { ...annotations, reserveEmptyColumn: false },
+      css: 'body{font:12px/1.5 sans-serif}.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.card{height:60px}' })
+    assert.ok(grid.sourceItemReads <= 1600, `source item reads: ${grid.sourceItemReads}`)
+    assert.equal(grid.report.diagnostics.pageOverflow.count, 0)
+    const dense = await probe({ html: Array.from({ length: 200 }, (_, index) =>
+      `<p data-pageweft-annotation-ref="c${index}">Anchor ${index}</p><aside id="c${index}" data-pageweft-annotation>Comment ${index}.</aside>`).join(''),
+      css: 'body{font:12px/1.5 sans-serif}', annotations: { ...annotations, reserveEmptyColumn: false } })
+    assert.ok(dense.noteReads < 1000, `note reads: ${dense.noteReads}`)
+    assert.equal(dense.report.diagnostics.annotations!.placed, 200)
+    assert.equal(dense.report.diagnostics.pageOverflow.count, 0)
+    t.diagnostic(JSON.stringify({ sourceItemReads: grid.sourceItemReads, noteReads: dense.noteReads }))
+  })
+
+  it("schedules tail continuations, bounds text probes and enforces operation limits", async t => {
+    const text = 'Comment context with evidence. '.repeat(2000)
+    const input = { html: `<p data-pageweft-annotation-ref="c">Anchor</p><aside id="c" data-pageweft-annotation>${text}</aside>`,
+      css: 'body{font:12px/1.5 sans-serif}', annotations: { widthMm: 30, gapMm: 6, reserveEmptyColumn: false } }
+    const result = await probe(input)
+    assert.equal(result.text, text)
+    assert.ok(result.report.pageCount > 30)
+    assert.ok(result.yieldedPages.some(page => page > 2), 'tail pages yield to the event loop')
+    assert.ok(result.measuredCharacters < text.length * 25, `measured characters: ${result.measuredCharacters}`)
+    assert.equal(result.report.diagnostics.pageOverflow.count, 0)
+    await assert.rejects(probe(input, 3), /布局操作超过安全上限 3 次/)
+    t.diagnostic(JSON.stringify({ pages: result.report.pageCount, measuredCharacters: result.measuredCharacters, yields: result.yieldedPages.length }))
+  })
+
+  it("remeasures continuations under page-specific annotation styles", async () => {
+    const comment = 'A note with page-specific typography. '.repeat(150)
+    const result = await render({ source: `<p data-pageweft-annotation-ref="c">Anchor</p><aside id="c" data-pageweft-annotation>${comment}</aside>`,
+      css: css + '[data-page-number="2"] .h2p-annotation-body{font-size:18px;line-height:2}', annotations })
+    assert.ok(result.pages.length > 2)
+    assert.equal(result.pages.flatMap(sheet => sheet.notes).map(note => note.text).join(''), comment)
+    assertLayout(result)
+  })
+
+  it("keeps a complete note whole when only the continuation marker would overflow", async () => {
+    const comment = 'word '.repeat(60)
+    const result = await render({ source: `<p data-pageweft-annotation-ref="c">Anchor</p><aside id="c" data-pageweft-annotation>${comment}</aside>`,
+      css: css + '.h2p-annotation-body{font:10px/12px sans-serif}.h2p-annotation-next{height:390px}', annotations })
+    assert.equal(result.pages.length, 1)
+    assert.equal(result.pages[0]!.notes[0]!.text, comment)
+    assertLayout(result)
+  })
+
+  it("invalidates note measurements when relational styles follow changing body trials", async () => {
+    const result = await render({ source: '<p data-pageweft-annotation-ref="a">First</p><p class="later" data-pageweft-annotation-ref="b">Second</p>' +
+      '<aside id="a" data-pageweft-annotation>First comment with context.</aside><aside id="b" data-pageweft-annotation>Second comment.</aside>',
+      css: css + '.h2p-page:has(.later) .h2p-annotation-body{font-size:20px;line-height:1.6}', annotations })
+    assert.equal(result.report.diagnostics.annotations!.placed, 2)
+    assertLayout(result)
+  })
+
+  it("cancels the preview while tail annotations are still being paginated", async () => {
+    const result = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView, PageweftError } = await import(entry) as typeof import("../src/index.js")
+      const container = document.querySelector("#preview")!
+      const view = new PaginatedView(container), controller = new AbortController()
+      let stoppedAt = 0
+      const timer = setInterval(() => {
+        const sheet = container.querySelector("iframe")?.contentDocument?.querySelector<HTMLElement>(".h2p-page")
+        const number = Number(sheet?.dataset.pageNumber)
+        if (number >= 3) { stoppedAt = number; controller.abort() }
+      }, 0)
+      try {
+        await view.render({ source: '<p data-pageweft-annotation-ref="c">Anchor</p><aside id="c" data-pageweft-annotation>' +
+          'Comment context with evidence. '.repeat(2000) + '</aside>', annotations: { widthMm: 30, gapMm: 6 } },
+          { signal: controller.signal, timeoutMs: 0 })
+        return { code: "completed", stoppedAt, frames: container.querySelectorAll("iframe").length }
+      } catch (error) {
+        return { code: error instanceof PageweftError ? error.code : "unknown", stoppedAt, frames: container.querySelectorAll("iframe").length }
+      } finally { clearInterval(timer); view.destroy() }
+    })
+    assert.equal(result.code, "RENDER_ABORTED")
+    assert.ok(result.stoppedAt >= 3)
+    assert.equal(result.frames, 0)
   })
 
   it("supports shared ranges, point anchors, spanning ranges, lists and table cells", async () => {
