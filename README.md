@@ -24,7 +24,7 @@ pnpm install
 pnpm dev
 ```
 
-打开 [在线体验](http://127.0.0.1:6006/#/playground)：阅读《荷塘月色》、英文《爱丽丝梦游仙境》节选、HTTP 状态码参考、带词语注释的《兰亭集序》，或修改一份商务报价单（演示数据）。编辑 HTML/CSS 或导入公开网址，生成文档预览，再复制或下载浏览器／Node 接入代码。[示例来源与参考站点](docs/example-sources.md)有完整记录。
+打开 [在线体验](http://127.0.0.1:6006/#/playground)：21 份文档按阅读与出版、业务文档、排版与接入分类，可按功能搜索。除了散文、书籍和报价单，还包括复杂列表、验收台账、长脚注、右侧批注、装订书稿、图册、已填写表单及动态周报。编辑 HTML/CSS 或导入公开网址，再复制或下载保留运行配置的浏览器／Node 接入代码。[功能覆盖与验收](docs/playground-coverage.md)及[示例来源](docs/example-sources.md)记录了使用方式与内容边界。
 
 文档站还包含完整浏览器 API、Node/CLI、错误诊断、目录和脚本说明。构建可发布版本使用 `pnpm run build:docs`，独立产物 `docs/dist/` 包含文档、网址加载服务和同版本的 `public/downloads/pageweft.tgz`，访问者可下载后在自己的项目中安装。`pnpm run test:docs` 验证静态站及下载包的实际用法。
 
@@ -68,13 +68,13 @@ console.log(result.pageCount, result.report)
 
 连续调用 `render()` 时仅最新请求生效，旧 Promise 以 `PaginatedViewSupersededError` 结束，调用方应处理这一取消结果。新结果完成前保留上一份成功预览；失败或取消不会清空它。返回的 DOM 在下一次成功替换或 `destroy()` 前有效。`pageweft/browser` 是包根入口的显式别名。
 
-两端在第二个参数接受 `baseUrl`、`signal`、`timeoutMs`、`scripts`、`failurePolicy` 和 `failurePolicyTimeoutMs`。总超时默认 30 秒，从调用入口计时，覆盖输入准备、分页、目录重排，以及 Node 的浏览器启动与 PDF 导出：
+两端在第二个参数接受 `baseUrl`、`signal`、`timeoutMs`、`scripts`、`failurePolicy` 和 `failurePolicyTimeoutMs`。总超时默认 10 分钟，从调用入口计时，覆盖输入准备、分页、目录重排，以及 Node 的浏览器启动与 PDF 导出：
 
 ```ts
 const controller = new AbortController()
 const pending = view.render({ source: html }, {
   signal: controller.signal,
-  timeoutMs: 30_000
+  timeoutMs: 600_000
 })
 controller.abort("内容已更新")
 await pending // 抛出 RenderAbortedError；cause 保留取消原因
@@ -101,7 +101,7 @@ toc: {
 
 容器中已有 `a[href="#目标ID"]` 时，按作者目录处理，保留链接文字、排列顺序和嵌套 `ol/ul` 层级，并补上页码。容器中没有链接时才自动收集标题。标题已有 ID 会保留，缺少 ID 时自动生成；`data-pageweft-toc-exclude`、`hidden`、`aria-hidden="true"` 和 CSS 隐藏的标题不进入自动目录。
 
-`result.report.toc` / `output.report.toc` 返回 `{ entries, passes }`。每项包含 `id`、`title`、`level`、`page`、`pageLabel` 和 `children`。**页码是从 1 开始、包含封面和目录的物理 PDF 页号**，暂不跟随自定义 CSS counter、罗马页码或章节重置。目录样式可使用 `[data-pageweft-toc-label]`、`[data-pageweft-toc-leader]`、`[data-pageweft-page-number]`；最后一个属性由引擎管理。
+`result.report.toc` / `output.report.toc` 返回 `{ entries, passes }`。每项包含 `id`、`title`、`level`、`page`、`pageLabel` 和 `children`。`page` 是从 1 开始、包含封面和目录的物理 PDF 页号；`pageLabel` 是目录显示的逻辑标签，跟随 `numbering` / `sections` 的罗马编号、前缀及章节重启，未编号页为空。未配置逻辑编号时显示物理页号；不解析任意自定义 CSS counter。目录样式可使用 `[data-pageweft-toc-label]`、`[data-pageweft-toc-leader]`、`[data-pageweft-page-number]`；最后一个属性由引擎管理。
 
 目录本身可以跨页。引擎回填页码后重新分页，直到目标页号与总页数稳定，所有轮次共享时间和操作预算。重复 ID、无效选择器/容器会报 `TOC_INVALID_INPUT`，失效目标报 `TOC_MISSING_TARGET`，振荡或超出轮数报 `TOC_NOT_CONVERGED`。不支持通用 CSS `target-counter()`、`target-text()`、`leader()` 或跨文档目标。
 
@@ -156,6 +156,37 @@ const result = await view.render({
 
 需要严格输出时设置 `resourceMode: "error"`，坏图、加载失败的字体和未内联的外部样式表会阻止渲染。默认 `warn` 保持兼容。`oversizeMode: "error"` 禁止强制缩放或溢出；`minScale` 可限制默认 scale 模式的最低比例，低于下限报 `CONTENT_OVERSIZE`。未设置时保留原有缩放行为。
 
+### 命名页面与混合纸张
+
+直接使用 CSS `page` 与 `@page`，无需增加宿主配置：
+
+```ts
+const result = await view.render({
+  source: '<section class="cover">封面</section><main class="body"><h1>正文</h1>' +
+    '<section class="wide"><h2>横向附表</h2><table>...</table></section><p>继续正文</p></main>',
+  css: `
+    @page { size: A5; margin: 16mm; }
+    @page cover { margin: 0; background-color: #e8eff5; }
+    @page body:left { margin-left: 14mm; margin-right: 20mm; }
+    @page body:right { margin-left: 20mm; margin-right: 14mm; }
+    @page wide { size: A4 landscape; margin: 12mm; }
+    .cover { page: cover; }
+    .body { page: body; }
+    .wide { page: wide; }
+  `
+})
+console.log(result.report.diagnostics.pageGeometry.pages)
+// 每个物理页的 { page, name, width, height, margins }，长度单位 mm
+```
+
+相邻同名块可共页，名称变化才强制换页；嵌套块结束后恢复父级页型。支持 `:first/:left/:right/:blank`、组合选择器、选择器列表、优先级与 `!important`。`:first` 指文档物理第一页；左右页目前按从右页开始的 LTR 顺序交替。补空白页使用父级页型，续脚注移到后续内容页。页型中的 `@footnote` 分隔线、间距等也按页匹配。
+
+每页在测量正文前确定尺寸与边距；预览、HTML 模板、TOC、书签和实际 PDF 使用同一几何。`printDocument.pageSizes` 按物理页提供 `{ widthMm, heightMm }`，宿主应完整传给 `completePdf()`；旧 `widthMm/heightMm` 保留默认纸张值，不能用来推断混合文档的每页尺寸。Playground 的「命名页面」用例可以直接体验并复制代码。
+
+混合尺寸打印需要宿主支持：已在 Chromium 152 验证；Electron 30 / Chromium 124 的混合尺寸 PDF 无法通过校验，会报 `RENDER_FAILED`，同尺寸命名页不受此限制。请使用 [Electron 验收脚本](scripts/electron-smoke.cjs) 的 `--mixed-pages` 检查实际打印内核。
+
+命名页不隐含页码重置或节模板切换，这些继续使用 `numbering` / `sections`。尚未支持页组 `:nth()`、RTL/竖排页序、`@layer` 页规则级联以及任意页框 border/padding；flex/grid 和表格内部的页型切换也不属于当前分片能力。来源与验收范围见[命名页面实现记录](docs/named-pages-implementation.md)。
+
 ### 脚本与失败处理
 
 浏览器脚本默认不执行。确需执行输入脚本时，应显式启用，并由宿主代码决定失败后的行为：
@@ -181,6 +212,8 @@ const result = await view.render({
 
 `ready: "signal"` 要求输入脚本派发 `html2pdf:ready` 事件。输入脚本在浏览器端的 sandbox iframe 或 Node 端的独立准备页面中执行一次，随后生成移除脚本、事件属性及可执行 URL 的 Stable Snapshot，再交给分页内核。Failure Policy 支持 `abort`、`continue`、`keep`、`skip` 和带声明式 HTML/CSS 的 `replace`；fallback 不会再次执行脚本或递归触发策略。
 
+两端准备视口默认 800×600 CSS px，可用 `scripts.viewport: { width: 1024, height: 768 }` 覆盖。请求 CSS 在脚本执行前生效；脚本修改或移除后的 stylesheet 状态进入快照。同一节点多次失败仍逐事件回调和记录诊断，最后一个非 `abort` 决定只应用一次；任意 `abort` 立即终止。输入脚本必须可信，准备 realm 不提供对同 realm 主动篡改的完整性保护。
+
 浏览器请求中的旧 `scripts`、`failurePolicy`、`failurePolicyTimeoutMs` 字段仍可使用，类型声明已标记为 deprecated。同一选项同时出现在请求与第二参数时会报输入错误；迁移时将旧字段移到第二参数即可。
 
 公开错误继承 `PageweftError`，提供 `code`、`phase`、`message` 和可选 `cause`。输入、准备、策略、取消和超时分别使用 `INPUT_INVALID`、`PREPARATION_FAILED`、`POLICY_FAILED`、`RENDER_ABORTED`、`RENDER_TIMEOUT`；被新预览取代使用 `RENDER_SUPERSEDED`。现有 `SourcePreparationError`、`FailurePolicyError`、`TocError` 和 `HeadlessRenderTimeoutError` 类继续保留。
@@ -205,7 +238,7 @@ console.log(output.report.diagnostics.pageOverflow.count)
 console.log(output.report.diagnostics.performance.operations)
 ```
 
-浏览器和 Node 共享并导出 `PaginationReport`、`PaginationDiagnostics`、`PaginationPerformance` 和 `PageGeometry` 类型。运行时报告会经过结构校验，无效数据抛出 `REPORT_INVALID`；不会被降级为成功的空报告。
+浏览器和 Node 共享并导出 `PaginationReport`、`PaginationDiagnostics`、`PaginationPerformance`、`PageGeometry` 和 `PageLayout` 类型。运行时报告会经过结构校验，无效数据抛出 `REPORT_INVALID`；不会被降级为成功的空报告。
 
 Node 与浏览器入口共享输入快照、Failure Policy 和分页语义；最终像素仍可能因 Chromium 版本、字体和宿主资源不同而变化。Node 默认阻止远程 HTTP(S) 子资源；相对资源只可读取 `baseDirectory` 内文件。需要远程资源时，在第二个参数中设置 `allowRemoteResources: true`；`scripts`、`failurePolicy`、`timeoutMs` 和 `signal` 也通过第二个参数传入。
 
@@ -270,9 +303,9 @@ pnpm run test:docs
 
 ## 能力边界
 
-当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、超高富文本单元格和嵌套表格、脚注、常用 `@page`、`:first` 页边距覆盖、强制分页及相邻块 avoid、超高元素策略、多级目录、独立 PDF 书签、固定页眉页脚、打印快照和分页诊断。
+当前已覆盖普通块、按字素边界切分文本、列表延续、表格行组、超高富文本单元格和嵌套表格、脚注、右侧定位批注（可与脚注共存）、命名 `@page` 与物理页伪类、混合纸张及逐页边距、强制分页及相邻块 avoid、超高元素策略、多级目录、独立 PDF 书签、固定页眉页脚、打印快照和分页诊断。
 
-flex/grid 内部分片、命名页面、随章节变化的页眉页脚（running content）、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整。复杂文档应使用实际 HTML、字体和资源验证分页结果；完整需求状态见[分页需求](docs/pagination-requirements.md)。
+flex/grid 内部分片、命名页组、随章节变化的页眉页脚（running content）、交叉引用、多栏、竖排、PDF/UA 与真正增量布局仍不完整。复杂文档应使用实际 HTML、字体和资源验证分页结果；完整需求状态见[分页需求](docs/pagination-requirements.md)。
 
 脚本 sandbox 能隔离 DOM 权限，但不是抵御 CPU/内存耗尽的多租户安全边界；CLI 配置模块作为宿主代码运行，只能加载可信文件。
 

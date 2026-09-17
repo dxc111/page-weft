@@ -19,7 +19,7 @@ const { bytes, report } = await renderPdf({
   toc: true
 }, {
   baseDirectory: process.cwd(),
-  timeoutMs: 30_000
+  timeoutMs: 600_000
 })
 await writeFile("report.pdf", bytes)
 await writeFile("report.json", JSON.stringify(report, null, 2))

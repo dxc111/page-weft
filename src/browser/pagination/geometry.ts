@@ -36,6 +36,36 @@ export const visualBounds = (
   }
 }
 
+export const fitsWidth = (content: HTMLElement, metrics: GeometryMetrics) => {
+  if (content.scrollWidth <= content.clientWidth + 1) return true
+  const bounds = content.getBoundingClientRect()
+  metrics.geometryReads++
+  const inside = (rect: DOMRect, left = 0, right = 0) => rect.width === 0 ||
+    rect.left + left >= bounds.left - epsilon && rect.right - right <= bounds.right + epsilon
+  const walker = document.createTreeWalker(content, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Element) {
+      const rects = [...node.getClientRects()]
+      metrics.geometryReads += rects.length
+      if (rects.every(rect => inside(rect))) continue
+      const style = getComputedStyle(node)
+      if (style.display !== "inline" || style.transform !== "none") return false
+      // Cloned inline backgrounds can extend past a line's layout width. They
+      // must not turn fitting text into a sequence of prematurely broken pages.
+      const left = parseFloat(style.paddingLeft) + parseFloat(style.borderLeftWidth)
+      const right = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth)
+      if (!rects.every(rect => inside(rect, left, right))) return false
+    } else {
+      range.selectNodeContents(node)
+      const rects = [...range.getClientRects()]
+      metrics.geometryReads += rects.length
+      if (!rects.every(rect => inside(rect))) return false
+    }
+  }
+  return true
+}
+
 export const fitsPage = (
   content: HTMLElement,
   candidate: Element,
@@ -46,7 +76,7 @@ export const fitsPage = (
   metrics.geometryReads += 1
   const page = content.getBoundingClientRect()
   const bounds = visualBounds(candidate, deep, metrics)
-  const layoutFits = content.scrollHeight <= content.clientHeight + epsilon
+  const layoutFits = content.scrollHeight <= content.clientHeight + epsilon && fitsWidth(content, metrics)
   return layoutFits
     && bounds.top >= page.top - epsilon
     && bounds.left >= page.left - epsilon
@@ -85,7 +115,7 @@ export const wrapTransformed = (
   }
 }
 
-export const scaleInto = (
+export const wrapScaled = (
   node: LayoutElement,
   target: HTMLElement,
   pageContent: HTMLElement = target,
@@ -95,26 +125,37 @@ export const scaleInto = (
   const scaler = document.createElement("div")
   slot.className = "h2p-scale-slot"
   scaler.className = "h2p-scaler"
-  scaler.append(node)
   slot.append(scaler)
-  target.append(slot)
+  if (node.parentElement === target) node.before(slot)
+  else target.append(slot)
+  scaler.append(node)
 
-  const area = pageContent.getBoundingClientRect()
-  const origin = slot.getBoundingClientRect()
-  metrics.geometryReads += 2
-  // Keep percentage descendants in one stable containing block. CSS zoom
-  // changes their layout width, and older Chromium reports unzoomed bounds.
-  scaler.style.setProperty("width", `${origin.width}px`, "important")
   scaler.style.display = "flow-root"
-  const bounds = visualBounds(scaler, true, metrics)
-  metrics.geometryReads += 2
-  const layoutWidth = Math.max(bounds.width, scaler.scrollWidth)
-  const layoutHeight = Math.max(bounds.height, scaler.scrollHeight)
-  const widthRatio = layoutWidth > 0 ? Math.max(0, area.right - origin.left) / layoutWidth : 1
-  const heightRatio = layoutHeight > 0 ? Math.max(0, area.bottom - origin.top) / layoutHeight : 1
-  const ratio = Math.min(1, widthRatio, heightRatio)
-  scaler.style.transform = `scale(${ratio})`
-  slot.style.height = `${layoutHeight * ratio}px`
-  slot.dataset.h2pScale = ratio.toFixed(4)
-  return ratio
+  return {
+    node: slot,
+    resize(widthOnly = false) {
+      scaler.style.transform = ""
+      const area = pageContent.getBoundingClientRect()
+      const origin = slot.getBoundingClientRect()
+      metrics.geometryReads += 2
+      // Keep percentage descendants in one stable containing block. CSS zoom
+      // changes their layout width, and older Chromium reports unzoomed bounds.
+      scaler.style.setProperty("width", `${origin.width}px`, "important")
+      const bounds = visualBounds(scaler, true, metrics)
+      metrics.geometryReads += 2
+      const layoutWidth = Math.max(bounds.width, scaler.scrollWidth)
+      const layoutHeight = Math.max(bounds.height, scaler.scrollHeight)
+      const widthRatio = layoutWidth > 0 ? Math.max(0, Math.min(widthOnly ? origin.width : Infinity, area.right - origin.left)) / layoutWidth : 1
+      const heightRatio = !widthOnly && layoutHeight > 0 ? Math.max(0, area.bottom - origin.top) / layoutHeight : 1
+      const ratio = Math.min(1, widthRatio, heightRatio)
+      scaler.style.transform = `scale(${ratio})`
+      slot.style.height = `${layoutHeight * ratio}px`
+      slot.dataset.h2pScale = String(ratio)
+      return ratio
+    }
+  }
 }
+
+export const scaleInto = (
+  node: LayoutElement, target: HTMLElement, pageContent: HTMLElement, metrics: PaginationMetrics
+) => wrapScaled(node, target, pageContent, metrics).resize()

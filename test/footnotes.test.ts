@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { translateFootnoteCss } from "../src/browser/pagination/footnotes.js"
+import { restoreFootnoteCss } from "../src/browser/pagination/footnote-css.js"
 
 describe("footnote CSS translation", () => {
   it("exposes exact declarations without changing their media scope", () => {
@@ -37,7 +38,7 @@ describe("footnote CSS translation", () => {
     assert.match(result.css, /--h2p-footnote-policy: line !important/)
   })
 
-  it("extracts page footnote area declarations and ignores float bottom", () => {
+  it("preserves page-scoped footnote areas for the named-page cascade", () => {
     const input = `@page { margin: 10mm; @footnote {
       float: bottom;
       max-height: 35%;
@@ -45,10 +46,29 @@ describe("footnote CSS translation", () => {
     } }`
     const result = translateFootnoteCss(input)
 
-    assert.ok(!result.css.includes("@footnote"))
-    assert.ok(result.css.includes("@page"))
-    assert.match(result.areaCss, /max-height: 35%/)
-    assert.match(result.areaCss, /border-top: 2px solid navy/)
-    assert.ok(!result.areaCss.includes("float: bottom"))
+    assert.equal(result.css, input)
+    assert.equal(result.areaCss, "", "page-scoped styles must not leak into a global area rule")
+  })
+
+  it("restores only complete preparation declarations", () => {
+    const css = '.theme--h2p-footnote-float:hover { --other--h2p-footnote-float: left; content: "--h2p-footnote-float:"; --h2p-footnote-float: footnote; --h2p-footnote-policy: line !important; }'
+    assert.equal(restoreFootnoteCss(css), '.theme--h2p-footnote-float:hover { --other--h2p-footnote-float: left; content: "--h2p-footnote-float:"; float: footnote; footnote-policy: line !important; }')
+  })
+
+  it("keeps declaration offsets after area removal, comments and earlier insertions", () => {
+    const input = `@footnote { float: bottom; color: navy; }
+      .note { content: '😀 float: footnote; footnote-policy: line';
+        footnote-display: /* display */ compact; float: footnote;
+        footnote-policy: line !important; float: footnote; }
+      @page { @footnote { float: bottom; color: red; } }`
+    const result = translateFootnoteCss(input)
+    assert.equal(result.found, true)
+    assert.equal(result.areaCss, "color: navy;")
+    assert.ok(result.css.includes("content: '😀 float: footnote; footnote-policy: line'"))
+    assert.equal(result.css.match(/--h2p-footnote-float/g)?.length, 2)
+    assert.equal(result.css.match(/--h2p-footnote-display/g)?.length, 1)
+    assert.equal(result.css.match(/--h2p-footnote-policy/g)?.length, 1)
+    assert.match(result.css, /--h2p-footnote-policy: line !important/)
+    assert.ok(result.css.includes("@page { @footnote { float: bottom; color: red; } }"))
   })
 })

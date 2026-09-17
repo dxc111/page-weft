@@ -2,6 +2,7 @@ import { createServer } from "node:http"
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { sourceApi } from "./source-api.js"
+import { sendHtml } from "./html-response.js"
 
 export const createDocsServer = (root: string, basePath = "/") => {
   const prefix = `/${basePath.split("/").filter(Boolean).join("/")}${basePath === "/" ? "" : "/"}`
@@ -22,11 +23,12 @@ export const createDocsServer = (root: string, basePath = "/") => {
       }
       const info = await stat(file)
       if (!info.isFile()) { response.writeHead(404); response.end(); return }
+      const contents = await readFile(file)
+      if (path.extname(file) === ".html") { sendHtml(request, response, contents.toString("utf8")); return }
       response.setHeader("Content-Type", types[path.extname(file)] ?? "application/octet-stream")
-      response.setHeader("Content-Length", info.size)
-      response.setHeader("Cache-Control", path.extname(file) === ".html" ? "no-cache" : "public, max-age=3600")
-      response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: blob: https: http:; font-src 'self' data: https: http:; frame-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'")
-      response.end(request.method === "HEAD" ? undefined : await readFile(file))
+      response.setHeader("Content-Length", contents.byteLength)
+      response.setHeader("Cache-Control", "public, max-age=3600")
+      response.end(request.method === "HEAD" ? undefined : contents)
     })().catch(() => { if (!response.headersSent) response.writeHead(404); response.end() })
   })
 }

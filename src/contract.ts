@@ -36,7 +36,16 @@ export const RenderRequestSchema = Schema.Struct({
   outline: Schema.optionalWith(Schema.Union(Schema.Boolean, Schema.Struct(outlineFields)), { exact: true }),
   pageTemplate: Schema.optionalWith(PageTemplateSchema, { exact: true }),
   numbering: Schema.optionalWith(NumberingSchema, { exact: true }),
-  sections: Schema.optionalWith(Schema.Array(PageSectionSchema), { exact: true })
+  sections: Schema.optionalWith(Schema.Array(PageSectionSchema), { exact: true }),
+  annotations: Schema.optionalWith(Schema.Struct({
+    layout: Schema.optionalWith(Schema.Literal("flex", "padding"), { exact: true }),
+    widthMm: Schema.optionalWith(Schema.Number.pipe(Schema.finite(), Schema.positive()), { exact: true }),
+    gapMm: Schema.optionalWith(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()), { exact: true }),
+    noteGapMm: Schema.optionalWith(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()), { exact: true }),
+    reserveEmptyColumn: Schema.optionalWith(Schema.Boolean, { exact: true }),
+    excludeEmptyColumnClassName: Schema.optionalWith(Schema.String.pipe(Schema.pattern(/^[^\t\n\f\r ]+$/)), { exact: true }),
+    className: Schema.optionalWith(Schema.String, { exact: true })
+  }), { exact: true })
 })
 
 export type RenderRequest = typeof RenderRequestSchema.Type

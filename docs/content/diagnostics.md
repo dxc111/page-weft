@@ -43,7 +43,7 @@ import { PageweftError } from "pageweft/browser"
 const controller = new AbortController()
 const pending = view.render({ source: html }, {
   signal: controller.signal,
-  timeoutMs: 30_000
+  timeoutMs: 600_000
 }).catch(error => {
   if (error instanceof PageweftError &&
       ["RENDER_ABORTED", "RENDER_SUPERSEDED"].includes(error.code)) return
@@ -71,6 +71,7 @@ console.log(report.toc?.entries)
 | --- | --- |
 | `warnings` | 展开的警告，可能被截断；完整内核计数位于 warningCount |
 | `diagnostics.pageGeometry` | 最终纸张和页边距，单位 mm；可能被 @page 覆盖 |
+| `diagnostics.pageGeometry.pages` | 逐物理页的 `page/name/width/height/margins`；混合纸张以此数组为准，顶层几何保留默认值 |
 | `diagnostics.pageOverflow` | 已检测到溢出的页面数量和像素；count 为 0 不代表全部视觉内容都已验证 |
 | `diagnostics.decisions` | 分页决策及 sourceRef；用于关联输入和排版行为 |
 | `diagnostics.lists / footnotes` | 列表延续和脚注放置诊断 |

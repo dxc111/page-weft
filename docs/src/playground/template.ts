@@ -6,7 +6,9 @@ const reset = icon('<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>')
 export const playgroundTemplate = `
 <div class="pg-body">
   <aside class="pg-sidebar" aria-label="示例文档">
-    <div class="pg-library-title"><h2>示例文档</h2></div><div data-examples class="pg-example-list"></div>
+    <div class="pg-library-title"><h2>示例文档</h2></div>
+    <input data-search type="search" placeholder="搜索文档或功能" aria-label="搜索文档或功能">
+    <div data-examples class="pg-example-list"></div><p data-no-examples hidden role="status">没有匹配的示例</p>
     <div class="pg-sidebar-note"><h3>从示例开始</h3><p>选择一份文档，编辑 HTML 与样式，生成自己的预览。</p><a hidden href="#/docs/recipes">查看功能说明 ${arrow}</a></div>
     <a hidden class="pg-sidebar-guide" href="#/docs/getting-started">安装与快速接入 ${arrow}</a>
   </aside>
@@ -40,13 +42,14 @@ export const playgroundTemplate = `
           <label>纸张<select data-format aria-label="纸张"><option>A4</option><option>A5</option><option>Letter</option><option>Legal</option></select></label>
           <label>边距<span class="pg-number"><input data-margin aria-label="页边距（mm）" type="number" min="0" max="50" step="1" value="18"><span>mm</span></span></label>
           <label class="pg-check"><input data-landscape type="checkbox">横向</label><label class="pg-check"><input data-toc type="checkbox">目录</label>
+          <label class="pg-wide-setting">超大内容<select data-oversize aria-label="超大内容处理"><option value="scale">按比例缩小</option><option value="error">报错并停止</option><option value="overflow">保留溢出</option></select></label>
         <button type="button" data-apply-settings>应用并预览</button></div></details><button data-focus-preview type="button" aria-pressed="false">展开预览</button></div></div>
         <div id="pg-preview-panel" class="pg-preview-panel" role="tabpanel" aria-labelledby="pg-preview-tab"><div class="pg-preview-scroll"><div data-preview></div></div></div>
         <div id="pg-report-panel" class="pg-report-panel" role="tabpanel" aria-labelledby="pg-report-tab" tabindex="0" hidden><p>本次排版的完整诊断报告</p><pre data-report>运行后显示报告。</pre></div>
-        <div class="pg-reader-bar"><div class="pg-page-nav" aria-label="预览翻页"><button type="button" data-page-previous aria-label="上一页" disabled>‹</button><label><input data-page-current type="number" min="1" value="1" aria-label="当前页" disabled><span>/ <b data-page-total>—</b></span></label><button type="button" data-page-next aria-label="下一页" disabled>›</button></div><label class="pg-zoom"><select data-zoom aria-label="预览缩放"><option value="fit">适应宽度</option><option value="page">整页</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option></select></label><div class="pg-metrics" aria-label="本次排版信息"><span><b data-pages>—</b> 页</span><span><b data-duration>—</b></span><span>警告 <b data-warnings>—</b></span><span>溢出 <b data-overflow>—</b></span></div></div>
+        <div class="pg-reader-bar"><div class="pg-page-nav" aria-label="预览翻页"><button type="button" data-page-previous aria-label="上一页" disabled>‹</button><label><input data-page-current type="number" min="1" value="1" aria-label="当前页" disabled><span>/ <b data-page-total>—</b></span></label><button type="button" data-page-next aria-label="下一页" disabled>›</button></div><label class="pg-zoom"><select data-zoom aria-label="预览缩放"><option value="fit">适应宽度</option><option value="page">整页</option><option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option></select></label><div class="pg-metrics" aria-label="本次排版信息"><span><b data-pages>—</b> 页</span><span><b data-duration>—</b></span><span>警告 <b data-warnings>—</b></span><span>纵向溢出 <b data-overflow>—</b></span></div></div>
       </section>
     </div>
-    <footer class="pg-statusbar"><p data-status role="status" aria-live="polite">准备示例…</p><span>Chrome / Edge 120+<span class="pg-status-detail"> · 输入脚本默认不执行</span></span></footer>
+    <footer class="pg-statusbar"><p data-status role="status" aria-live="polite">准备示例…</p><span>Chrome / Edge 120+<span class="pg-status-detail" data-script-status> · 输入脚本默认不执行</span></span></footer>
   </div>
 </div>
 <dialog class="pg-code-dialog" aria-labelledby="pg-code-title">

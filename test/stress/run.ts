@@ -9,7 +9,7 @@ import { PDFDocument } from "pdf-lib"
 import { transform } from "esbuild"
 import { chromiumExecutable } from "../support/chromium.js"
 import { cases, type StressCase } from "./cases.js"
-import type { audit, Finding } from "./audit.js"
+import { auditPdfPages, type audit, type Finding } from "./audit.js"
 import type { PaginationReport } from "../../src/pagination-report.js"
 
 const seed = Number(process.env.STRESS_SEED ?? 24301), count = Number(process.env.STRESS_RANDOM ?? 1000)
@@ -60,8 +60,8 @@ const render = (p: Page, c: StressCase) => p.evaluate(async input => {
   try { return { report: await (globalThis as typeof globalThis & { renderForPdf: (r: typeof input) => Promise<PaginationReport> }).renderForPdf(input) } }
   catch (error) { return { error: { code: (error as { code?: string }).code ?? "RENDER_ERROR", message: String(error) } } }
 }, c.input)
-const inspect = (p: Page, html: string, report: PaginationReport) => p.evaluate(input =>
-  (globalThis as typeof globalThis & { StressAudit: { audit: typeof audit } }).StressAudit.audit(input), { html, report })
+const inspect = (p: Page, html: string, report: PaginationReport, expect?: StressCase["expect"]) => p.evaluate(input =>
+  (globalThis as typeof globalThis & { StressAudit: { audit: typeof audit } }).StressAudit.audit(input), { html, report, expect })
 async function run(c: StressCase) {
   const start = performance.now(), findings: Finding[] = []
   let report: PaginationReport | undefined
@@ -72,7 +72,7 @@ async function run(c: StressCase) {
     } else {
       report = rendered.report!
       if (c.expect?.error) findings.push({ code: "EXPECTED_ERROR", detail: c.expect.error })
-      const inspected = await deadline(inspect(page, c.input.html, report))
+      const inspected = await deadline(inspect(page, c.input.html, report, c.expect))
       findings.push(...inspected.findings.filter(f => !(c.expect?.overflow && ["INK_OUTSIDE", "BOX_OVERFLOW"].includes(f.code)) && !(c.expect?.empty && f.code === "EMPTY_PAGE")))
       if (c.expect?.pages !== undefined && report.pageCount !== c.expect.pages) findings.push({ code: "PAGE_COUNT", detail: `${report.pageCount} != ${c.expect.pages}` })
       if (c.expect?.footnotes !== undefined && report.diagnostics.footnotes.placed !== c.expect.footnotes) findings.push({ code: "FOOTNOTE_COUNT", detail: JSON.stringify(report.diagnostics.footnotes) })
@@ -95,9 +95,7 @@ async function run(c: StressCase) {
         const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true, timeout: 20000 })
         result.pdf = `${c.id}.pdf`; await writeFile(path.join(directory, result.pdf), bytes)
         const pdf = await PDFDocument.load(bytes)
-        if (pdf.getPageCount() !== report.pageCount) findings.push({ code: "PDF_PAGE_COUNT", detail: `${pdf.getPageCount()} != ${report.pageCount}` })
-        const geometry = report.diagnostics.pageGeometry
-        if (pdf.getPages().some(p => Math.abs(p.getWidth() * 25.4 / 72 - geometry.width) > .3 || Math.abs(p.getHeight() * 25.4 / 72 - geometry.height) > .3)) findings.push({ code: "PDF_PAGE_SIZE", detail: "MediaBox differs from requested dimensions" })
+        findings.push(...auditPdfPages(pdf.getPages().map(p => [p.getWidth() * 25.4 / 72, p.getHeight() * 25.4 / 72]), report, c.expect))
       } catch (error) { findings.push({ code: "PDF_ERROR", detail: String(error) }) }
     }
     result.status = findings.length ? c.probe ? "probe-fail" : "fail" : "pass"

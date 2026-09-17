@@ -23,7 +23,7 @@
 ```ts
 const result = await view.render({ source: html }, {
   signal: controller.signal,
-  timeoutMs: 30_000
+  timeoutMs: 600_000
 })
 ```
 

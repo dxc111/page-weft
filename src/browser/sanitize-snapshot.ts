@@ -1,4 +1,3 @@
-/** Self-contained so the same sanitizer can run inside the preparation iframe. */
 export const sanitizeSnapshot = (root: ParentNode) => {
   root.querySelectorAll("script, iframe, object, embed").forEach((node) => node.remove())
   for (const element of root.querySelectorAll("*")) {

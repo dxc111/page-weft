@@ -25,7 +25,9 @@ export const prepareSections = (source: HTMLElement, request: RenderRequest) => 
         node.closest('[hidden], [aria-hidden="true"]')) return invalid(`起点不可见：${section.from}`)
       if (style.display === "inline" || node.closest("td,th,thead,tfoot")) return invalid(`起点必须是可分页的块：${section.from}`)
       node.dataset.pageweftSectionStart = String(index + 1)
-      node.style.setProperty("break-before", "page", "important")
+      if (!["left", "right", "recto", "verso"].includes(style.breakBefore)) {
+        node.style.setProperty("break-before", "page", "important")
+      }
       previous = node
     })
   } finally { source.style.visibility = visibility }

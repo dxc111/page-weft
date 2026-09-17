@@ -16,6 +16,11 @@ const fields = {
     "removeEventListener" in value && typeof value.removeEventListener === "function")),
   scripts: optional(Schema.Struct({
     enabled: optional(Schema.Boolean), ready: optional(Schema.Literal("load", "signal")),
+    nonce: optional(Schema.String.pipe(Schema.minLength(1))),
+    viewport: optional(Schema.Struct({
+      width: Schema.Number.pipe(Schema.int(), Schema.between(1, Number.MAX_SAFE_INTEGER)),
+      height: Schema.Number.pipe(Schema.int(), Schema.between(1, Number.MAX_SAFE_INTEGER))
+    })),
     timeoutMs: optional(Schema.Number.pipe(Schema.int(), Schema.between(1, 120_000)))
   })),
   failurePolicy: optional(Schema.declare<FailurePolicy>((value): value is FailurePolicy => typeof value === "function")),

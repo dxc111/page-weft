@@ -21,6 +21,51 @@ describe("desktop document contract", () => {
   })
   after(async () => { await browser?.close() })
 
+  it("continues with failed template images in warning mode and rejects them in strict mode", async () => {
+    const result = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView } = await import(entry) as typeof import("../src/index.js")
+      const view = new PaginatedView(document.querySelector("#preview")!)
+      const warnings: { warnings: ReadonlyArray<string>; count: number; body: boolean; code?: string }[] = []
+      try {
+        for (const position of ["header", "footer"] as const) {
+          const request = { source: "<p>Body survives</p>", pageTemplate: {
+            [position]: '<img style="width:8mm;height:8mm" src="data:image/png;base64,broken">'
+          } }
+          const rendered = await view.render({ ...request, resourceMode: "warn" })
+          warnings.push({ warnings: rendered.report.warnings, count: rendered.report.diagnostics.warningCount, body: rendered.printDocument.html.includes("Body survives") })
+          try { await view.render({ ...request, resourceMode: "error" }) }
+          catch (error) { warnings.at(-1)!.code = (error as { code: string }).code }
+        }
+        return warnings
+      } finally { view.destroy() }
+    })
+    for (const entry of result) {
+      assert.equal(entry.body, true)
+      assert.equal(entry.count, entry.warnings.length)
+      assert.ok(entry.warnings.some(warning => warning.includes("图片加载失败")))
+      assert.equal(entry.code, "RESOURCE_FAILED")
+    }
+  })
+
+  it("adds template warnings to the full count when body warnings are truncated", async () => {
+    const result = await page.evaluate(async () => {
+      const entry = "/browser.js"
+      const { PaginatedView } = await import(entry) as typeof import("../src/index.js")
+      const view = new PaginatedView(document.querySelector("#preview")!)
+      try {
+        const rendered = await view.render({
+          source: Array.from({ length: 105 }, (_, i) => `<img style="width:1px;height:1px" src="data:image/png;base64,broken${i}">`).join(""),
+          resourceMode: "warn", outline: false,
+          pageTemplate: { header: '<img style="width:8mm;height:8mm" src="data:image/png;base64,broken">' }
+        })
+        return { count: rendered.report.diagnostics.warningCount, displayed: rendered.report.warnings.length }
+      } finally { view.destroy() }
+    })
+    assert.equal(result.count, 106)
+    assert.equal(result.displayed, 101)
+  })
+
   it("preserves Canvas pixels, live controls and document context through TOC passes", async () => {
     const result = await page.evaluate(async () => {
       const entry = "/browser.js"
@@ -96,6 +141,25 @@ describe("desktop document contract", () => {
     assert.deepEqual(locations, [["1", "3"], ["1", "3"]])
   })
 
+  it("preserves recto and verso section starts alongside logical numbering", async () => {
+    const locations = await page.evaluate(async () => {
+      const entry = '/browser.js'
+      const { PaginatedView } = await import(entry) as typeof import('../src/index.js')
+      const view = new PaginatedView(document.querySelector('#preview')!)
+      try {
+        const results = []
+        for (const side of ['right', 'recto', 'left', 'verso', 'auto']) {
+          const rendered = await view.render({ source: '<p>Cover</p><section id="one"><h1>First</h1></section><section id="two"><h1>Second</h1></section>',
+            css: `section{break-before:${side}}`, numbering: false,
+            sections: [{ from: '#one', numbering: { start: 1 } }, { from: '#two' }] })
+          results.push(['one', 'two'].map(id => Number(rendered.frame.contentDocument!.getElementById(id)!.closest<HTMLElement>('.h2p-page')!.dataset.pageNumber)))
+        }
+        return results
+      } finally { view.destroy() }
+    })
+    assert.deepEqual(locations, [[3, 5], [3, 5], [2, 4], [2, 4], [2, 3]])
+  })
+
   it("prints the frozen preview after disposal with logo, page numbers and independent project bookmarks", async () => {
     const snapshot = await page.evaluate(async () => {
       const entry = "/browser.js"
@@ -154,7 +218,8 @@ describe("desktop document contract", () => {
       const first = root.lookup(PDFName.of("First"), PDFDict)
       assert.equal(first.lookup(PDFName.of("Title"), PDFHexString).decodeText(), "Project")
       assert.equal(first.lookup(PDFName.of("First"), PDFDict).lookup(PDFName.of("Title"), PDFHexString).decodeText(), "Child")
-      await assert.rejects(completePdf(bytes, { ...snapshot.print, pageCount: 3 }),
+      await assert.rejects(completePdf(bytes, { ...snapshot.print, pageCount: 3,
+        pageSizes: [...snapshot.print.pageSizes!, snapshot.print.pageSizes![0]!] }),
         (error) => error instanceof PageweftError && error.code === "RENDER_FAILED")
     } finally { await printPage.close() }
   })

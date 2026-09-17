@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>阅读资料发布手册</title></head><body>
+<div class="web-tools">在线编辑工具栏 · 此区域只用于屏幕编辑，打印时隐藏</div>
+<article class="release-handbook">
+  <header><p class="eyebrow">工作手册 / 修订 03</p><h1 data-pageweft-toc-exclude>阅读资料发布手册</h1><p class="byline">适用于书店活动资料与内部阅读清单</p></header>
+  <nav class="manual-toc" data-pageweft-toc><h2 data-pageweft-toc-exclude>本册导航</h2><ol><li><a href="#files">一、组织文件 <span data-pageweft-page-number></span></a></li><li><a href="#review">二、发布前核对 <span data-pageweft-page-number></span></a></li><li><a href="#archive">三、归档与修订 <span data-pageweft-page-number></span></a></li></ol></nav>
+  <section><h2 id="files" data-bookmark="01 文件组织" data-level="1">一、组织文件</h2>
+    <p>每次发布使用一个目录，保存原稿、资源文件和生成结果。文件名说明主题与版本，不用“最终版”“最终修改版”来代替修订号。对外发送前，先确认文件夹里没有未授权公开的照片和草稿。</p>
+    <pre><code>reading-map-2026-06/
+  source/
+    handbook.html
+    handbook.css
+  assets/
+    route-map.svg
+  output/
+    reading-map-v03.pdf
+  REVIEW.md</code></pre>
+    <p>图片保留在资源目录中，HTML 使用相对路径引用。同一份源文件在不同机器运行时，应显式设置资源基准地址或基准目录，避免偶然依赖编辑页面当前的网址。</p>
+    <blockquote class="editorial-box"><p>资源交接建议：先随文提供可公开的图像，再记录它的题注与来源。若原图无法使用，保留准确的文字说明，不用无关图片掩盖缺失。</p><p>当导出环境禁止联网时，外部字体和图片可能不可用。交接记录应说明哪些资源已经包含在文件夹中，哪些仍需要另行取得授权或下载。</p><p>一份可以离线打开的材料，应在断网环境中检查。浏览器缓存中过去留下的图片，不能作为资源已经随文交付的证据。</p></blockquote>
+    <h3>资源登记样表</h3><p>下面是一份虚构发布包的登记示例。文件能打开只是第一步，还要说明它在材料中的用途，以及是否已经完成内容和授权复核。</p>
+    <table><caption>工作稿资源清单</caption><thead><tr><th>文件</th><th>用途</th><th>复核状态</th></tr></thead><tbody><tr><td>handbook.html</td><td>发布手册正文</td><td>已校对段落与目录</td></tr><tr><td>handbook.css</td><td>打印字体与边距</td><td>已检查纸面版式</td></tr><tr><td>route-map.svg</td><td>街区路线示意</td><td>原创图，已核对图例</td></tr><tr><td>REVIEW.md</td><td>交接核对记录</td><td>保留未关闭事项</td></tr><tr><td>reading-map-v03.pdf</td><td>对外阅读版本</td><td>待最终打开复核</td></tr></tbody></table>
+    <p>登记完成后，把发布包交给没有参与生成的人尝试打开。对方应能区分原稿与输出，找到对应版本，并知道缺失的附件应该向谁补齐。遇到无法解释的文件，不要直接删掉；先向原作者核对用途，再决定是否纳入发布范围。</p>
+  </section>
+  <section class="new-sheet"><h2 id="review" data-bookmark="02 发布前核对" data-level="1">二、发布前核对</h2>
+    <h3 data-bookmark="内容与链接" data-level="2">内容与链接</h3><p>校对者从目录开始走一遍阅读路径。章节名称与正文保持对应，链接可定位到正确位置。诸如 <em>café</em>、<strong>naïve</strong>、中文引号“”以及家庭符号 👨‍👩‍👧‍👦，需要在最终字体中确认显示完整；带重音的组合写法 café 也应保留。</p>
+    <ul><li>检查正文最后一句、表格最后一行和注释最后一段。</li><li>区分目录目标页码与物理页序号，不以文件总页数推断正文起点。</li><li>确认链接没有指向仅发布者可以访问的本地文件。</li></ul>
+    <h3 data-bookmark="版面与介质" data-level="2">版面与介质</h3><p>CSS 的打印媒体样式可以去掉网页工具栏、调整颜色与页边距。分页后的输出应按打印样式核对，而不是把网页滚动区域直接当成纸面。</p>
+    <pre><code>@media print {
+  .web-tools { display: none; }
+  a { color: #243c3d; }
+}
+h2, h3 { break-after: avoid; }
+p { orphans: 3; widows: 3; }</code></pre>
+    <p>这里给出的 CSS 只表达本册的编辑意图。强制分页、避免分页和行数约束的含义可查阅 <a href="https://www.w3.org/TR/css-break-3/">W3C CSS Fragmentation</a>；具体效果仍取决于输出引擎支持的能力与页面空间。</p>
+  </section>
+  <section class="new-sheet"><h2 id="archive" data-bookmark="03 归档与修订" data-level="1">三、归档与修订</h2><p>发布后保留 PDF、源文档和核对记录。下一次修订从源文档继续，不直接覆盖已发送的文件。需要更正时，说明修订的位置、原因和版本号，让收件人能够确认手中的版本。</p><table><thead><tr><th>版本</th><th>修改</th><th>复核</th></tr></thead><tbody><tr><td>01</td><td>建立目录与交付文件结构</td><td>编辑组</td></tr><tr><td>02</td><td>增加资源交接与离线检查</td><td>值班组</td></tr><tr><td>03</td><td>补充多语言字符与归档要求</td><td>资料组</td></tr></tbody></table><p>归档结束后，下一次发布者应能找到原稿、重新生成文件，并知道上一版还有哪些未解决的事项。</p></section>
+  <footer class="source">原创流程示例，版本记录为合成数据。HTML 目录由作者编写，PDF 书签使用独立标题和层级。</footer>
+</article>
+</body></html>

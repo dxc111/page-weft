@@ -1,4 +1,5 @@
 // TypeScript source; bundled for the browser runtime.
+import { DEFAULT_RENDER_TIMEOUT_MS } from "../../render-task.js"
 import type { PaginationMetrics } from "./metrics.js"
 
 const now = () => performance.now()
@@ -8,15 +9,16 @@ type UnrefMessagePort = MessagePort & { unref?: () => void }
 messageChannel.port1.onmessage = () => messageQueue.shift()?.()
 ;(messageChannel.port1 as UnrefMessagePort).unref?.()
 ;(messageChannel.port2 as UnrefMessagePort).unref?.()
+export const yieldToTask = (): Promise<void> => new Promise<void>((resolve) => {
+  messageQueue.push(resolve)
+  messageChannel.port2.postMessage(undefined)
+})
 const defaultYield = (): Promise<void> => {
   const scheduler = (globalThis as typeof globalThis & {
     scheduler?: { yield?: () => Promise<void> }
   }).scheduler
   if (typeof scheduler?.yield === "function") return scheduler.yield()
-  return new Promise<void>((resolve) => {
-    messageQueue.push(resolve)
-    messageChannel.port2.postMessage(undefined)
-  })
+  return yieldToTask()
 }
 
 export type LayoutBudget = Readonly<{ maxMilliseconds: number; maxOperations: number }>
@@ -43,7 +45,7 @@ export class LayoutRun<Task extends LayoutTask> {
     this.#execute = execute
     this.#metrics = metrics
     this.#maxOperations = limits.maxOperations ?? 1_000_000
-    this.#maxLayoutMs = limits.maxLayoutMs ?? 30_000
+    this.#maxLayoutMs = limits.maxLayoutMs ?? DEFAULT_RENDER_TIMEOUT_MS
     this.#startedAt = now()
     this.done = this.#tasks.length === 0
   }
