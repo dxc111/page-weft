@@ -91,6 +91,12 @@ export class Annotations {
 
   get enabled() { return this.records.size > 0 }
   get reserveEmptyColumn() { return this.request.annotations?.reserveEmptyColumn !== false }
+  reserveEmptyColumnFor(element: Element) {
+    const name = this.request.annotations?.excludeEmptyColumnClassName
+    if (!this.reserveEmptyColumn || !name) return this.reserveEmptyColumn
+    const selector = `.${CSS.escape(name)}`
+    return !element.closest(selector) && !element.querySelector(selector)
+  }
   bodyWidth(width: number, reserve = this.reserveEmptyColumn) {
     const result = width - (this.enabled && reserve ? this.widthMm + this.gapMm : 0)
     if (result <= 0) throw new PageweftError("INPUT_INVALID", "layout", "批注栏与栏间距没有为正文留下有效宽度")

@@ -1,13 +1,17 @@
 import preparationRuntimeSource from "./preparation-runtime-source.js"
 import { abortable } from "../render-task.js"
 import { PageweftError } from "../errors.js"
+import { prepareStyleDocument } from "./rendered-snapshot.js"
 
 export type ScriptExecutionOptions = Readonly<{
   enabled?: boolean
   ready?: "load" | "signal"
   timeoutMs?: number
   nonce?: string
+  viewport?: Readonly<{ width: number; height: number }>
 }>
+
+export const defaultPreparationViewport = Object.freeze({ width: 800, height: 600 })
 
 export type PreparationFailure = Readonly<{
   code: "SCRIPT_ERROR" | "SCRIPT_REJECTION" | "SCRIPT_TIMEOUT" | "RESOURCE_ERROR"
@@ -22,6 +26,24 @@ export type StableSnapshot = Readonly<{
   failures: ReadonlyArray<PreparationFailure>
 }>
 
+export const parseStableSnapshot = (value: unknown): StableSnapshot => {
+  const invalid = () => new PageweftError("PREPARATION_FAILED", "prepare", "脚本准备返回了无效 Stable Snapshot")
+  if (!value || typeof value !== "object" || !("html" in value) || typeof value.html !== "string" ||
+    !("failures" in value) || !Array.isArray(value.failures)) throw invalid()
+  const failures = value.failures.map((failure: unknown): PreparationFailure => {
+    if (!failure || typeof failure !== "object" || !("code" in failure) || !("phase" in failure) ||
+      !("message" in failure) || typeof failure.message !== "string" || typeof failure.code !== "string" ||
+      !["SCRIPT_ERROR", "SCRIPT_REJECTION", "SCRIPT_TIMEOUT", "RESOURCE_ERROR"].includes(failure.code) ||
+      failure.phase !== (failure.code === "RESOURCE_ERROR" ? "resource" : "script")) throw invalid()
+    if ("sourceRef" in failure && (typeof failure.sourceRef !== "string" || !failure.sourceRef)) throw invalid()
+    if ("node" in failure && (!failure.node || typeof failure.node !== "object" ||
+      !("tagName" in failure.node) || typeof failure.node.tagName !== "string" ||
+      !("html" in failure.node) || typeof failure.node.html !== "string")) throw invalid()
+    return { ...failure } as PreparationFailure
+  })
+  return { html: value.html, failures }
+}
+
 export class SourcePreparationError extends PageweftError {
   constructor(readonly failures: ReadonlyArray<PreparationFailure>) {
     super("PREPARATION_FAILED", "prepare", failures.map((failure) => failure.message).join("；") || "输入脚本准备失败")
@@ -33,10 +55,11 @@ export const preparationDocument = (
   html: string,
   token: string,
   options: ScriptExecutionOptions,
-  baseUrl?: string
+  baseUrl?: string,
+  css = ""
 ) => {
   const escapedBaseUrl = baseUrl?.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
-  const settings = JSON.stringify({ token, readyMode: options.ready ?? "load", timeoutMs: options.timeoutMs ?? 5_000 })
+  const settings = JSON.stringify({ token, readyMode: options.ready ?? "load", timeoutMs: options.timeoutMs ?? 5_000, css }).replaceAll("<", "\\u003c")
   const script = `(() => { ${preparationRuntimeSource};PageweftPreparation.startPreparation(${settings}) })()`
   const bootstrap = `${escapedBaseUrl ? `<base href="${escapedBaseUrl}">` : ""}<script data-h2p-preparation>${script}</script>`
   if (/<head(?:\s[^>]*)?>/i.test(html)) return html.replace(/<head(?:\s[^>]*)?>/i, (head) => `${head}${bootstrap}`)
@@ -50,13 +73,17 @@ export const prepareSourceHtml = async (
   html: string,
   options: ScriptExecutionOptions | undefined,
   signal?: AbortSignal,
-  baseUrl?: string
+  baseUrl?: string,
+  css = ""
 ): Promise<StableSnapshot> => {
   signal?.throwIfAborted()
   if (!options?.enabled) return { html, failures: [] }
   const token = crypto.randomUUID()
   const frame = document.createElement("iframe")
-  frame.hidden = true
+  const viewport = options.viewport ?? defaultPreparationViewport
+  frame.style.cssText = `position:absolute;left:-100000px;top:0;width:${viewport.width}px;height:${viewport.height}px;border:0;visibility:hidden`
+  frame.setAttribute("aria-hidden", "true")
+  frame.tabIndex = -1
   frame.sandbox.add("allow-scripts")
   const timeoutMs = options.timeoutMs ?? 5_000
   let receive: ((event: MessageEvent) => void) | undefined
@@ -69,18 +96,16 @@ export const prepareSourceHtml = async (
     }])), timeoutMs + 1_000)
     receive = (event: MessageEvent) => {
       const value = event.data as { type?: unknown; token?: unknown; html?: unknown; failures?: unknown }
-      if (event.source !== frame.contentWindow || value.type !== "html2pdf:prepared" || value.token !== token) return
+      if (event.source !== frame.contentWindow || !value || typeof value !== "object" ||
+        value.type !== "html2pdf:prepared" || value.token !== token) return
       window.clearTimeout(timeout)
       window.removeEventListener("message", receive!)
-      if (typeof value.html !== "string" || !Array.isArray(value.failures)) {
-        reject(new Error("脚本准备返回了无效 Stable Snapshot"))
-        return
-      }
-      resolve({ html: value.html, failures: value.failures as ReadonlyArray<PreparationFailure> })
+      try { resolve(parseStableSnapshot(value)) }
+      catch (error) { reject(error) }
     }
     window.addEventListener("message", receive)
   })
-  const prepared = preparationDocument(html, token, options, baseUrl)
+  const prepared = preparationDocument(prepareStyleDocument(html), token, options, baseUrl, css)
   if (options.nonce) {
     const source = new DOMParser().parseFromString(prepared, 'text/html')
     source.querySelectorAll('script').forEach(script => script.setAttribute('nonce', options.nonce!))

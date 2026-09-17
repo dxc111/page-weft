@@ -50,7 +50,8 @@ it("writes document information together with bookmarks and page labels", async 
   assert.equal(completed.getPageCount(), 1)
   assert.ok(completed.catalog.has(PDFName.of("Outlines")))
   assert.ok(completed.catalog.has(PDFName.of("PageLabels")))
-  const plain = await PDFDocument.load(await completePdf(bytes, { ...document, outline: [], pageLabels: undefined },
+  const { pageLabels, ...unlabelled } = document
+  const plain = await PDFDocument.load(await completePdf(bytes, { ...unlabelled, outline: [] },
     { title: "Plain" }), { updateMetadata: false })
   assert.equal(plain.getTitle(), "Plain")
   assert.equal(plain.getProducer(), pdf.getProducer())

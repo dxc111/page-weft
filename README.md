@@ -212,6 +212,8 @@ const result = await view.render({
 
 `ready: "signal"` 要求输入脚本派发 `html2pdf:ready` 事件。输入脚本在浏览器端的 sandbox iframe 或 Node 端的独立准备页面中执行一次，随后生成移除脚本、事件属性及可执行 URL 的 Stable Snapshot，再交给分页内核。Failure Policy 支持 `abort`、`continue`、`keep`、`skip` 和带声明式 HTML/CSS 的 `replace`；fallback 不会再次执行脚本或递归触发策略。
 
+两端准备视口默认 800×600 CSS px，可用 `scripts.viewport: { width: 1024, height: 768 }` 覆盖。请求 CSS 在脚本执行前生效；脚本修改或移除后的 stylesheet 状态进入快照。同一节点多次失败仍逐事件回调和记录诊断，最后一个非 `abort` 决定只应用一次；任意 `abort` 立即终止。输入脚本必须可信，准备 realm 不提供对同 realm 主动篡改的完整性保护。
+
 浏览器请求中的旧 `scripts`、`failurePolicy`、`failurePolicyTimeoutMs` 字段仍可使用，类型声明已标记为 deprecated。同一选项同时出现在请求与第二参数时会报输入错误；迁移时将旧字段移到第二参数即可。
 
 公开错误继承 `PageweftError`，提供 `code`、`phase`、`message` 和可选 `cause`。输入、准备、策略、取消和超时分别使用 `INPUT_INVALID`、`PREPARATION_FAILED`、`POLICY_FAILED`、`RENDER_ABORTED`、`RENDER_TIMEOUT`；被新预览取代使用 `RENDER_SUPERSEDED`。现有 `SourcePreparationError`、`FailurePolicyError`、`TocError` 和 `HeadlessRenderTimeoutError` 类继续保留。

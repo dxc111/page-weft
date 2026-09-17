@@ -51,7 +51,7 @@ console.log(result.report.diagnostics.pageOverflow.count)
 | `toc` | boolean 或 TocOptions | 关闭 |
 | `outline` | boolean 或 OutlineOptions；独立书签默认收集 h1–h6 | 随 toc；无 toc 时关闭 |
 | `pageTemplate` | `{ header?, footer?, firstPage? }`，HTML 页边距模板 | 无 |
-| `annotations` | `{ layout?, widthMm?, gapMm?, noteGapMm?, reserveEmptyColumn?, className? }`，独立右侧批注；`layout` 为 `"flex"` 或 `"padding"`，宽度为有限正数，间距为有限非负数 | 关闭；启用后 `layout: "flex"`，尺寸分别为 34、6、2 mm，`reserveEmptyColumn: true`，无自定义类名 |
+| `annotations` | `{ layout?, widthMm?, gapMm?, noteGapMm?, reserveEmptyColumn?, excludeEmptyColumnClassName?, className? }`，独立右侧批注；`layout` 为 `"flex"` 或 `"padding"`，宽度为有限正数，间距为有限非负数 | 关闭；启用后 `layout: "flex"`，尺寸分别为 34、6、2 mm，`reserveEmptyColumn: true`，无排除类名或自定义栏类名 |
 
 内容中的 `@page` 可以覆盖默认页面几何；例如其他纸型可使用 `css: "@page { size: A5; }"`。CSS 被解释为 print media；资源路径仍由宿主页面的 URL 环境决定。
 

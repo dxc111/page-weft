@@ -43,6 +43,7 @@ export const RenderRequestSchema = Schema.Struct({
     gapMm: Schema.optionalWith(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()), { exact: true }),
     noteGapMm: Schema.optionalWith(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()), { exact: true }),
     reserveEmptyColumn: Schema.optionalWith(Schema.Boolean, { exact: true }),
+    excludeEmptyColumnClassName: Schema.optionalWith(Schema.String.pipe(Schema.pattern(/^[^\t\n\f\r ]+$/)), { exact: true }),
     className: Schema.optionalWith(Schema.String, { exact: true })
   }), { exact: true })
 })

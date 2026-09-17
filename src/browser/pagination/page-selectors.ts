@@ -41,7 +41,7 @@ export const cascadeDeclarations = (target: CSSStyleDeclaration, source: CSSStyl
 }
 
 /** Preserve selectors that Chromium drops (notably :blank and selector lists). */
-export const normalizePageSelectors = (css: string) => {
+export const normalizePageSelectors = (css: string, preserveSelectorLists = false) => {
   const masked = syntaxMask(css)
   const definitions = new Map<string, { selector: string; footnotes: string[] }>()
   const replacements: Array<{ start: number; end: number; css: string }> = []
@@ -61,8 +61,8 @@ export const normalizePageSelectors = (css: string) => {
     }).filter(area => area.end >= 0)
     for (const area of areas) footnotes.push(body.slice(area.opening + 1, area.end))
     for (const area of areas.reverse()) body = body.slice(0, area.start) + body.slice(area.end + 1)
-    replacements.push({ start: match.index, end: closing + 1, css: selectors.map(item => {
-      const selector = `${CSS.escape(item.name)}${item.pseudos.map(pseudo => `:${pseudo}`).join("")}`
+    const outputSelectors = preserveSelectorLists ? [selector.trim()] : selectors.map(item => `${CSS.escape(item.name)}${item.pseudos.map(pseudo => `:${pseudo}`).join("")}`)
+    replacements.push({ start: match.index, end: closing + 1, css: outputSelectors.map(selector => {
       const name = `pageweft-rule-${definitions.size}`
       definitions.set(name, { selector, footnotes })
       return `@page ${name} { ${body} }`

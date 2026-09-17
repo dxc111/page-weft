@@ -4,6 +4,7 @@ import { InputError, normalizeRenderRequest, renderDefaults } from "../src/contr
 import { parseHeadlessOptions, parseRenderOptions, resolveRenderOptions } from "../src/render-options.js"
 import { parsePaginationReport } from "../src/pagination-report.js"
 import { PageweftError } from "../src/errors.js"
+import { parseStableSnapshot } from "../src/browser/source-preparation.js"
 
 it("normalizes minimal input without relaxing invalid explicit values", () => {
   assert.deepEqual(normalizeRenderRequest({ html: "<h1>hello</h1>" }), { ...renderDefaults, html: "<h1>hello</h1>" })
@@ -17,6 +18,10 @@ it("validates run controls and rejects duplicate legacy options", () => {
   assert.equal(parseHeadlessOptions({ timeoutMs: 0 }).timeoutMs, 0)
   assert.equal(parseRenderOptions({ scripts: { enabled: true, nonce: 'host-nonce' } }).scripts?.nonce, 'host-nonce')
   assert.throws(() => parseRenderOptions({ scripts: { nonce: '' } }), InputError)
+  assert.deepEqual(parseRenderOptions({ scripts: { viewport: { width: 1024, height: 768 } } }).scripts?.viewport, { width: 1024, height: 768 })
+  for (const width of [0, -1, 0.5, NaN, Infinity]) {
+    assert.throws(() => parseRenderOptions({ scripts: { viewport: { width, height: 600 } } }), InputError)
+  }
   for (const timeoutMs of [-1, NaN, Infinity, 0.5, 2 ** 31]) {
     assert.throws(() => parseRenderOptions({ timeoutMs }), InputError)
   }
@@ -33,6 +38,14 @@ it("rejects malformed runtime reports rather than returning successful empty out
   for (const report of [null, {}, { pageCount: 1, warnings: [], diagnostics: {} }]) {
     assert.throws(() => parsePaginationReport(report), (error) =>
       error instanceof PageweftError && error.code === "REPORT_INVALID" && error.phase === "protocol")
+  }
+})
+
+it("validates preparation failure codes, phases and node records", () => {
+  for (const failure of [{ code: ["SCRIPT_ERROR"], phase: "script", message: "bad" },
+    { code: "SCRIPT_ERROR", phase: "resource", message: "bad" },
+    { code: "RESOURCE_ERROR", phase: "resource", message: "bad", node: {} }]) {
+    assert.throws(() => parseStableSnapshot({ html: "<p>input</p>", failures: [failure] }), PageweftError)
   }
 })
 

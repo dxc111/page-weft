@@ -1,11 +1,13 @@
-import { fragment, textMap } from "./text.js"
+import { applyLineRules, fragment, linePolicyBreak, preferredBreak, textMap } from "./text.js"
 import { buildTableGrid, inferredColumns, replaceGridRows } from "./table-grid.js"
 import { cloneTableFragment } from "./table-fragment.js"
-import type { LayoutElement } from "./layout-element.js"
+import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 import { forcedBreak } from "./source.js"
+import type { PageWriter } from "./page-writer.js"
 
 /** Columns and table cells share text slices with atomic objects and table rows. */
-export const contentFlow = (element: LayoutElement) => {
+export const contentFlow = (element: LayoutElement, writer: PageWriter) => {
+  const styleOf = (node: Element) => isLayoutElement(node) ? writer.styleOf(node) : getComputedStyle(node)
   const atomicRoot = !(element instanceof HTMLElement) || element.matches("img,canvas,video,iframe")
   const source = atomicRoot ? document.createElement("div") : element.cloneNode(true) as HTMLElement
   if (atomicRoot) {
@@ -26,7 +28,7 @@ export const contentFlow = (element: LayoutElement) => {
   const objects: Array<(placeholder: HTMLElement) => Element> = []
   for (const [index, node] of [...source.querySelectorAll("*")].entries()) {
     if (!source.contains(node)) continue
-    const original = originalElements[index]!, style = getComputedStyle(original)
+    const original = originalElements[index]!, style = styleOf(original)
     originalsByElement.set(node, original)
     const atomic = node.matches("img, svg, canvas, video, iframe") ||
       (!node.childNodes.length && !["inline", "contents", "none"].includes(style.display)) ||
@@ -78,21 +80,29 @@ export const contentFlow = (element: LayoutElement) => {
     const children = [...parent.children].filter(node => {
       const original = originalsByElement.get(node)
       return original && !(original.hasAttribute("data-h2p-anonymous-text") && !original.textContent?.trim()) &&
-        !["none", "inline", "contents"].includes(getComputedStyle(original).display)
+        !["none", "inline", "contents"].includes(styleOf(original).display)
     })
     for (let index = 1; index < children.length; index++) {
       const before = children[index - 1]!, after = children[index]!
-      const previousStyle = getComputedStyle(originalsByElement.get(before)!)
-      const nextStyle = getComputedStyle(originalsByElement.get(after)!)
+      const previousStyle = styleOf(originalsByElement.get(before)!)
+      const nextStyle = styleOf(originalsByElement.get(after)!)
       if (forcedBreak(previousStyle.breakAfter) || forcedBreak(nextStyle.breakBefore) ||
         ![previousStyle.breakAfter, nextStyle.breakBefore].some(value => ["avoid", "avoid-page"].includes(value))) continue
       const previous = ranges.get(before)!, next = ranges.get(after)!
       kept.push({ ...previous, next: next.start })
     }
   }
-  return {
+  const flow = {
     source,
     map,
+    *breakAt(startIndex: number, endIndex: number): Generator<void, number, void> {
+      if (element instanceof HTMLElement && endIndex < map.boundaries.length - 1) {
+        endIndex = yield* applyLineRules(element, map, startIndex, preferredBreak(map, startIndex, endIndex),
+          writer, writer.styleOf(element), flow.slice)
+      }
+      endIndex = linePolicyBreak(source, map, startIndex, endIndex, writer)
+      return flow.avoidBreak(startIndex, endIndex, writer.items === 0)
+    },
     avoidBreak(startIndex: number, endIndex: number, emptyPage: boolean) {
       const start = map.boundaries[startIndex]!
       let end = map.boundaries[endIndex]!
@@ -117,4 +127,5 @@ export const contentFlow = (element: LayoutElement) => {
       return atomicRoot ? piece.firstElementChild as LayoutElement ?? piece : piece
     }
   }
+  return flow
 }

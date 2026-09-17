@@ -3,7 +3,7 @@ import type { RenderRequest } from "../../contract.js"
 import type { FootnoteContinuation } from "./footnote-flow.js"
 import { AnnotationPage, type Annotations } from "./annotations.js"
 import { type FootnoteRegistry } from "./footnotes.js"
-import { fitsPage, scaleInto, wrapTransformed } from "./geometry.js"
+import { fitsPage, fitsWidth, scaleInto, wrapScaled, wrapTransformed } from "./geometry.js"
 import { decorateListContainer } from "./list.js"
 import { decorateLayoutContainer, layoutPlan, resizeLayoutFragment, type LayoutPlan } from "./layout-fragment.js"
 import type { PaginationMetrics } from "./metrics.js"
@@ -323,23 +323,28 @@ export class PageWriter {
   bodyWidthFor(fragment: Element, nextPage = false) {
     const number = Number(this.page.dataset.pageNumber) + (nextPage ? 1 : 0)
     const page = this.pageRules.forPage(this.pageName, number, false)
-    const reserve = this.annotations.reserveEmptyColumn || (nextPage
+    const empty = this.annotations.reserveEmptyColumnFor(fragment) &&
+      (nextPage || this.annotations.reserveEmptyColumnFor(this.content))
+    const reserve = empty || (nextPage
       ? this.annotationPage?.needsColumnAfter(fragment)
       : this.annotationPage?.needsColumn || this.annotations.visibleIds(fragment).length > 0)
     return this.annotations.bodyWidth(page.width - page.margins.left - page.margins.right, !!reserve)
   }
 
   fitsCurrent(source: LayoutElement, node: LayoutElement) {
+    // A new annotation column can resize tables already committed on this page.
+    if (this.request.minScale && [...this.content.querySelectorAll<HTMLElement>(".h2p-scale-slot")]
+      .some(slot => Number(slot.dataset.h2pScale) < this.request.minScale!)) return false
     const bodyFits = fitsPage(this.content, node, this.needsVisualScan(source), this.metrics)
     this.metrics.geometryReads += 1
     return bodyFits && this.pageContent.scrollHeight <= this.pageContent.clientHeight + 1 &&
-      (this.annotations.reserveEmptyColumn || !this.annotations.enabled || this.content.scrollWidth <= this.content.clientWidth + 1 &&
-        this.footnoteArea.scrollWidth <= this.footnoteArea.clientWidth + 1 && this.fitsFootnoteLayout() && fitsPage(this.content, this.content, true, this.metrics))
+      (this.annotations.reserveEmptyColumnFor(this.content) || !this.annotations.enabled ||
+        fitsWidth(this.footnoteArea, this.metrics) && this.fitsFootnoteLayout() && fitsPage(this.content, this.content, true, this.metrics))
   }
 
   private syncAnnotationColumn() {
     if (!this.annotationPage) return
-    const reserve = this.annotations.reserveEmptyColumn || this.annotationPage.needsColumn
+    const reserve = this.annotations.reserveEmptyColumnFor(this.content) || this.annotationPage.needsColumn
     if (reserve === this.page.classList.contains("h2p-page-annotated")) return
     this.page.classList.toggle("h2p-page-annotated", reserve)
     this.annotationPage.area.hidden = !reserve
@@ -363,10 +368,10 @@ export class PageWriter {
   }
 
   private resizeLayoutFragment(source: LayoutElement, clone: LayoutElement) {
-    if (!this.annotations.enabled || this.annotations.reserveEmptyColumn || !(source instanceof HTMLElement) ||
-      !(clone instanceof HTMLElement) || !clone.dataset.h2pLayout || clone.children.length === 0) return
+    if (!(source instanceof HTMLElement) || !(clone instanceof HTMLElement) ||
+      !clone.dataset.h2pLayout || clone.children.length === 0) return true
     // Reapply even a cached plan: failed trials can leave frozen dimensions on surviving nodes.
-    resizeLayoutFragment(this.layoutPlan(source), clone)
+    return resizeLayoutFragment(this.layoutPlan(source), clone)
   }
 
   tryPlace(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
@@ -386,7 +391,7 @@ export class PageWriter {
 
   startTrial(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     clone.dataset.h2pSourceRef = this.refOf(source)
-    const mounted = this.styleOf(source).transform === "none"
+    let mounted = this.styleOf(source).transform === "none"
       ? { node: clone, finalize() {} }
       : wrapTransformed(source, clone, this.metrics)
     const targetPath = this.target(path, source)
@@ -396,16 +401,30 @@ export class PageWriter {
     let footnoteStage: FootnoteStage | undefined
     let active = true
     let dirty = true
+    let layoutCompatible = true
+    let widthScale = 1
     const sync = () => {
       if (!dirty) return
       this.syncAnnotationColumn()
-      this.resizeLayoutFragment(source, clone)
+      layoutCompatible = this.resizeLayoutFragment(source, clone)
+      if (source instanceof HTMLTableElement && mounted.node === clone && this.request.oversizeMode === "scale") {
+        const area = this.content.getBoundingClientRect(), bounds = target.getBoundingClientRect()
+        this.metrics.geometryReads += 3
+        const available = Math.min(target.clientWidth, area.right - bounds.left)
+        if (Math.max(clone.getBoundingClientRect().width, clone.scrollWidth) > available + 1) {
+          // Fit width before choosing a row break; a wide but short row is not a full page.
+          const scaled = wrapScaled(clone, target, this.content, this.metrics)
+          mounted = { node: scaled.node, finalize: () => { widthScale = scaled.resize(true) } }
+          this.transformed.set(mounted.node, mounted.finalize)
+        }
+      }
       mounted.finalize()
       if (footnoteStage) footnoteStage.sync(mounted.node)
       else footnoteStage = this.startFootnoteStage(mounted.node)
       dirty = false
     }
     return {
+      get layoutCompatible() { sync(); return layoutCompatible },
       update: (change: () => void) => {
         dirty = true
         change()
@@ -414,7 +433,8 @@ export class PageWriter {
         // Other active trials can change the shared page's footnote reservation.
         dirty = true
         sync()
-        return footnoteStage!.allowsCommit() && this.fitsCurrent(source, mounted.node) && (this.annotationPage?.layout() ?? true)
+        return widthScale >= (this.request.minScale ?? 0) && footnoteStage!.allowsCommit() &&
+          this.fitsCurrent(source, mounted.node) && (this.annotationPage?.layout() ?? true)
       },
       commit: () => {
         if (!active) return
@@ -424,6 +444,11 @@ export class PageWriter {
         this.metrics.materializedFragments += 1
         this.commitPath(path)
         this.commitFootnotes(footnoteStage!, source)
+        if (widthScale < 1) {
+          this.warnings.push(`table 超出正文宽度，已缩放至 ${(widthScale * 100).toFixed(1)}%`)
+          this.recordDecision({ code: "OVERSIZE_SCALED", sourceRef: this.refOf(source),
+            page: Number(this.page.dataset.pageNumber), decision: "scale", scale: Number(widthScale.toFixed(4)) })
+        }
       },
       dispose: () => {
         if (!active) return

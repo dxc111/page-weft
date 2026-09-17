@@ -1,6 +1,5 @@
 import type { PageWriter } from "./page-writer.js"
 import { forcedBreak } from "./source.js"
-import { applyLineRules, linePolicyBreak, preferredBreak } from "./text.js"
 import { contentFlow } from "./cell-flow.js"
 import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 
@@ -12,6 +11,11 @@ type Tracks = { sizes: number[]; positions: number[]; lines: Map<string, number>
 type Item = { source: LayoutElement; index: number; row: number; end: number; column: number; columnEnd: number; width: number; height: number }
 type Row = { start: number; end: number; items: Item[] }
 export type LayoutPlan = { source: HTMLElement; display: string; width: number; columns: string; tracks: Tracks; rows: Row[]; items: Map<number, Item> }
+const fragmentPlans = new WeakMap<HTMLElement, LayoutPlan>()
+const sameGroups = (before: LayoutPlan, after: LayoutPlan) => before === after || before.display === after.display &&
+  before.rows.length === after.rows.length && before.rows.every((row, index) =>
+    row.items.length === after.rows[index]!.items.length &&
+    row.items.every((item, itemIndex) => item.source === after.rows[index]!.items[itemIndex]!.source))
 
 const tracks = (value: string, gap: number, extent: number, alignment: string): Tracks | undefined => {
   if (!value || /subgrid|masonry|repeat\(|none/.test(value)) return
@@ -68,7 +72,9 @@ export const layoutPlan = (source: HTMLElement): LayoutPlan | undefined => {
     return !["none", "normal", ""].includes(generated.content) && generated.display !== "none"
   })) return
   if (display === "flex" && style.flexDirection.startsWith("column") && style.flexWrap !== "nowrap") return
-  const children = [...source.children].filter(node => getComputedStyle(node).display !== "none")
+  const allChildren = [...source.children]
+  const indices = new Map(allChildren.map((child, index) => [child, index]))
+  const children = allChildren.filter(node => getComputedStyle(node).display !== "none")
   if (!children.every(isLayoutElement)) return
   if (!children.length || children.some(node => ["absolute", "fixed"].includes(getComputedStyle(node).position) || getComputedStyle(node).transform !== "none")) return
   const box = source.getBoundingClientRect()
@@ -82,7 +88,8 @@ export const layoutPlan = (source: HTMLElement): LayoutPlan | undefined => {
   if (display === "grid" && (!columns || !rows)) return
   if (columns && columns.positions.at(-1)! + columns.sizes.at(-1)! > width + epsilon) return
   const items: Item[] = []
-  for (const [index, child] of children.entries()) {
+  for (const child of children) {
+    const index = indices.get(child)!
     const rect = child.getBoundingClientRect(), css = getComputedStyle(child)
     let row = rect.top - number(css.marginTop) - top, end = rect.bottom + number(css.marginBottom) - top
     let column = 0, columnEnd = 1
@@ -122,6 +129,7 @@ export const layoutPlan = (source: HTMLElement): LayoutPlan | undefined => {
 
 const shellFor = (plan: LayoutPlan, first: boolean) => {
   const shell = plan.source.cloneNode(false) as HTMLElement
+  fragmentPlans.set(shell, plan)
   shell.dataset.h2pContainerFragment = first ? "start" : "continuation"
   shell.dataset.h2pDecoration = getComputedStyle(plan.source).boxDecorationBreak
   shell.dataset.h2pLayout = plan.display
@@ -160,12 +168,13 @@ const appendRow = (shell: HTMLElement, plan: LayoutPlan, row: Row, start: number
   return nodes.map(node => node.clone)
 }
 
-/** Re-resolve frozen tracks after an adaptive annotation column changes the source width. */
+/** Refresh geometry without changing the source identities owned by an active flow. */
 export const resizeLayoutFragment = (plan: LayoutPlan | undefined, shell: HTMLElement) => {
-  if (!plan) return
+  const original = fragmentPlans.get(shell)
+  if (shell.dataset.h2pLayoutFixed || !plan || shell.dataset.h2pLayoutSplit && original && !sameGroups(original, plan)) return false
   const nodes = [...shell.children] as HTMLElement[]
   const selected = nodes.map(node => plan.items.get(Number(node.dataset.h2pLayoutOrder)))
-  if (selected.some(item => !item)) return
+  if (selected.some(item => !item)) return false
   const from = shell.dataset.h2pContainerFragment === "start" ? 0 : Math.min(...selected.map(item => item!.row))
   if (plan.display === "grid") {
     shell.style.setProperty("grid-template-columns", plan.columns, "important")
@@ -183,6 +192,7 @@ export const resizeLayoutFragment = (plan: LayoutPlan | undefined, shell: HTMLEl
       if (!shell.dataset.h2pLayoutSplit) node.style.setProperty("height", `${item.height}px`, "important")
     }
   })
+  return true
 }
 
 const rowBreak = (row: Row, edge: "breakBefore" | "breakAfter") =>
@@ -200,7 +210,7 @@ function* splitRow(plan: LayoutPlan, start: number, writer: PageWriter, path: Re
   if ((plan.display === "grid" && row.end - row.start !== 1) ||
     row.items.some(item => avoid(getComputedStyle(item.source).breakInside) ||
       ["flex", "inline-flex", "grid", "inline-grid"].includes(getComputedStyle(item.source).display))) return false
-  const flows = row.items.map(item => contentFlow(item.source))
+  const flows = row.items.map(item => contentFlow(item.source, writer))
   const maps = flows.map(flow => flow.map), offsets = maps.map(() => 0)
   let first = true
   while (maps.some((map, index) => offsets[index]! < map.boundaries.length - 1)) {
@@ -222,29 +232,41 @@ function* splitRow(plan: LayoutPlan, start: number, writer: PageWriter, path: Re
       nodes[index] = piece
     }
     offsets.forEach((offset, index) => replace(index, offset))
+    let compatible = trial.layoutCompatible
     for (const [index, map] of maps.entries()) {
+      if (!compatible) break
       let low = offsets[index]! + 1, high = map.boundaries.length - 1
       while (low <= high) {
         const middle = Math.floor((low + high) / 2)
         replace(index, middle)
-        if (trial.fits()) { ends[index] = middle; low = middle + 1 }
+        const fits = trial.fits()
+        compatible = trial.layoutCompatible
+        if (!compatible) break
+        if (fits) { ends[index] = middle; low = middle + 1 }
         else high = middle - 1
         yield
       }
-      if (row.items[index]!.source instanceof HTMLElement && ends[index]! < map.boundaries.length - 1) {
-        ends[index] = yield* applyLineRules(row.items[index]!.source as HTMLElement, map, offsets[index]!,
-          preferredBreak(map, offsets[index]!, ends[index]!), writer, getComputedStyle(row.items[index]!.source), flows[index]!.slice)
-      }
-      ends[index] = linePolicyBreak(flows[index]!.source, map, offsets[index]!, ends[index]!, writer)
-      ends[index] = flows[index]!.avoidBreak(offsets[index]!, ends[index]!, writer.items === 0)
+      if (!compatible) break
+      ends[index] = yield* flows[index]!.breakAt(offsets[index]!, ends[index]!)
       replace(index, ends[index]!)
     }
-    const blocked = ends.every((end, index) => end === offsets[index])
-    if (blocked || !trial.fits()) {
-      trial.dispose()
-      if (writer.items > 0) { writer.nextPage(); continue }
-      if (first) return false
+    const fits = trial.fits()
+    if (!compatible || !trial.layoutCompatible) {
+      // ponytail: regrouping keeps the old row; full reflow needs a different progress model.
+      shell.dataset.h2pLayoutFixed = "true"
       maps.forEach((map, index) => replace(index, map.boundaries.length - 1))
+      if (trial.fits()) { trial.commit(); return true }
+      trial.dispose()
+      if (writer.items > 0) { writer.nextPage(); yield; continue }
+      writer.forcePlace(plan.source, shell, path, `${plan.display} item remainder`)
+      return true
+    }
+    const blocked = ends.every((end, index) => end === offsets[index])
+    if (blocked || !fits) {
+      if (!first) maps.forEach((map, index) => replace(index, map.boundaries.length - 1))
+      trial.dispose()
+      if (writer.items > 0) { writer.nextPage(); yield; continue }
+      if (first) return false
       writer.forcePlace(plan.source, shell, path, `${plan.display} item remainder`)
       return true
     }
@@ -265,8 +287,7 @@ export function* layoutPaginationSteps(
     // Page rules can change the available width; resolve tracks in that page's source layout.
     const resized = Math.abs(plan.source.getBoundingClientRect().width - plan.width) > epsilon ? writer.layoutPlan(plan.source) : undefined
     // A changed flex line topology cannot reuse a row cursor safely.
-    if (resized && resized.rows.length === plan.rows.length && resized.rows.every((row, index) =>
-      row.items.map(item => item.index).join() === plan.rows[index]!.items.map(item => item.index).join())) plan = resized
+    if (resized && sameGroups(plan, resized)) plan = resized
     const row = plan.rows[start]!
     if (start === 0) writer.beginElement(rowBreak(row, "breakBefore"), row.items[0]!.source, writer.pageName, writer.pageName)
     const shell = shellFor(plan, start === 0)

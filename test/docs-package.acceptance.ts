@@ -37,7 +37,10 @@ it("runs both generated snippets using the documentation site's downloadable pac
       failure.code === 'RESOURCE_ERROR' ? { action: 'replace', fragment: { html: '<p id="fallback">Chart unavailable</p>' } } : { action: 'abort' } }
     await writeFile(path.join(directory, "render.mjs"), integrationCode({ request, prepareSource, options: runtime }, "node"))
     const rendered = await exec(process.execPath, ["render.mjs"], { cwd: directory,
-      env: { ...process.env, CHROMIUM_EXECUTABLE_PATH: await chromiumExecutable() }, timeout: 30_000 })
+      env: { ...process.env, CHROMIUM_EXECUTABLE_PATH: await chromiumExecutable() }, timeout: 30_000 }).catch(error => {
+      throw new Error(JSON.stringify({ directory, code: error.code, signal: error.signal, killed: error.killed,
+        stdout: error.stdout, stderr: error.stderr, message: error.message }), { cause: error })
+    })
     assert.match(rendered.stdout, /replace/)
     assert.equal((await readFile(path.join(directory, "document.pdf"))).subarray(0, 5).toString(), "%PDF-")
     const pdf = await PDFDocument.load(await readFile(path.join(directory, 'document.pdf')))

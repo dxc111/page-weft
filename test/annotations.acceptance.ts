@@ -62,6 +62,19 @@ for (const layout of ["flex", "padding"] as const) describe(`anchored annotation
 
   const css = "@page{size:110mm 130mm;margin:10mm}body{font:12px/1.5 sans-serif}p{margin:0 0 12px}.comment{font:10px/1.4 sans-serif}"
   const annotations = { layout, widthMm: 25, gapMm: 5, noteGapMm: 2 }
+  it("does not split fitting text because cloned inline decoration overhangs", async () => {
+    const text = '布什把 Memex 描绘成一个书桌，其中能够存放很多微缩胶卷，通过一套电子和机械装置，人们可以非常方便地将文件、照片、笔记等信息存储到微缩胶片中，并且可以很方便地索引、查看这些信息。更特别的是，人们还可以用一种线性序列重新组织这些信息，将它们形成一个<strong>信息脉络</strong>( <mark><span style="font-size:14pt">Associative Trail )，用来模拟人类大脑的工作模式：存储和读取大量的信息，并再通过某种线索将它们组织起来。</span></mark>'
+    const source = `<p><span data-pageweft-annotation-ref="note">Anchor</span></p><p>${text}</p><aside id="note" data-pageweft-annotation>Note</aside>`
+    const styles = '@page{size:A4;margin:18mm 20mm 20mm}body{font:16px/24px "Asian Font","Latin Font"}p{margin:0;padding-left:1px;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:break-word}mark{padding:3.2px;-webkit-box-decoration-break:clone;box-decoration-break:clone}'
+    for (const reserveEmptyColumn of [true, false]) {
+      const result = await render({ source, css: styles,
+        annotations: { layout, reserveEmptyColumn, excludeEmptyColumnClassName: "full-width" } })
+      assert.equal(result.pages.length, 1, "inline background padding must not split a short paragraph")
+      assert.match(result.pages[0]!.body!, /将它们组织起来。/)
+    }
+    const overflow = await render({ source, css: styles + 'p{white-space:nowrap}', annotations: { layout } })
+    assert(overflow.pages.length > 1, "actual text overflow must still reject a trial")
+  })
   const probe = async (input: RenderInput, maxOperations = 1_000_000) => {
     const isolated = await browser.newPage()
     try {
@@ -184,6 +197,58 @@ for (const layout of ["flex", "padding"] as const) describe(`anchored annotation
     for (const sheet of result.pages) assert.ok(Math.abs(sheet.bodyWidth * 25.4 / 96 - (sheet.notes.length ? 60 : 90)) < .1)
     assert.equal(result.pages.map(sheet => sheet.body).join('').replace(/\s/g, ''), paragraphs.replace(/<[^>]*>/g, '').replace(/\s/g, ''))
     assertLayout(result)
+  })
+
+  it("excludes marked cover, contents and chapter pages from empty-column reservation", async () => {
+    const source = '<section class="sheet full:width"><h1>Cover</h1></section>' +
+      '<nav class="sheet full:width" data-pageweft-toc></nav>' +
+      '<section class="sheet full:width"><h1>Chapter title</h1></section>' +
+      '<section class="sheet"><p data-pageweft-annotation-ref="c">Annotated body.</p></section>' +
+      '<section class="sheet full:width"><p data-pageweft-annotation-ref="d">Marked but annotated.</p></section>' +
+      '<section class="sheet"><p>Ordinary unannotated body.</p></section>' +
+      '<aside id="c" data-pageweft-annotation>First note.</aside><aside id="d" data-pageweft-annotation>Second note.</aside>'
+    const options = { ...annotations, reserveEmptyColumn: true, excludeEmptyColumnClassName: 'full:width' }
+    const input = { source, css: css + '.sheet{break-before:page}h1{text-align:center}', toc: true, annotations: options }
+    const result = await render(input)
+    assert.equal(result.pages.length, 6)
+    assert.deepEqual(result.pages.map(sheet => sheet.column!.hidden), [true, true, true, false, false, false])
+    for (const [index, sheet] of result.pages.entries()) {
+      assert.ok(Math.abs(sheet.bodyWidth * 25.4 / 96 - (index < 3 ? 90 : 60)) < .1)
+    }
+    assert.equal(result.report.diagnostics.annotations!.placed, 2)
+    assert.match(result.snapshot.html, /full:width/)
+    assertLayout(result)
+    const defaultReservation = await render({ ...input, annotations: { ...annotations, reserveEmptyColumn: true } })
+    assert.ok(defaultReservation.pages.every(sheet => !sheet.column!.hidden))
+    const collapsed = await render({ ...input, annotations: { ...options, reserveEmptyColumn: false } })
+    assert.deepEqual(collapsed.pages.map(sheet => sheet.column!.hidden), [true, true, true, false, false, true])
+    assertLayout(collapsed)
+  })
+
+  it("retains exclusion through fragments and rolls it back after failed trials", async () => {
+    const options = { ...annotations, reserveEmptyColumn: true, excludeEmptyColumnClassName: 'full-width' }
+    const prose = 'Marked prose across multiple pages. '.repeat(150)
+    const comment = 'A continuing annotation. '.repeat(65)
+    const result = await render({ source: '<p data-pageweft-annotation-ref="c">Opening anchor.</p>' +
+      `<section class="full-width" style="break-before:page"><p>${prose}</p></section>` +
+      '<p style="break-before:page">Reserved ending.</p>' + `<aside id="c" data-pageweft-annotation>${comment}</aside>`,
+      css, annotations: options })
+    assert.ok(result.report.diagnostics.annotations!.continuationCount > 0)
+    assert.ok(result.pages.some(sheet => sheet.column!.hidden))
+    for (const sheet of result.pages) {
+      const reserve = sheet.notes.length > 0 || sheet.body!.includes('Reserved ending.')
+      assert.equal(sheet.column!.hidden, !reserve)
+      assert.ok(Math.abs(sheet.bodyWidth * 25.4 / 96 - (reserve ? 60 : 90)) < .1)
+    }
+    assert.equal(result.pages.flatMap(sheet => sheet.notes).map(note => note.text).join(''), comment)
+    assert.equal(result.pages.map(sheet => sheet.body).join(''), 'Opening anchor.' + prose + 'Reserved ending.')
+    assertLayout(result)
+    const rollback = await render({ source: '<div style="height:80mm">Opening block.</div>' +
+      '<div class="full-width" style="height:70mm;break-inside:avoid">Marked block.</div>' +
+      '<p style="break-before:page" data-pageweft-annotation-ref="c">Anchor.</p><aside id="c" data-pageweft-annotation>Note.</aside>',
+      css, annotations: options })
+    assert.deepEqual(rollback.pages.map(sheet => sheet.column!.hidden), [false, true, false])
+    assertLayout(rollback)
   })
 
   it("keeps adaptive layout fragments within the narrowed page", async () => {

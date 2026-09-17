@@ -561,12 +561,12 @@ describe("published developer documentation", () => {
           if (query.get("kind") === "css") {
             const url = query.get("url")!
             sheets.push(url)
-            const html = url.endsWith("0.css") ? `/*${"x".repeat(500_001)}*/` : "h1 { color: rgb(12, 34, 56); }"
-            void request.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ url, html, contentType: "text/css" }) })
+            const html = url.endsWith("0.css") ? `/*${"x".repeat(500_001)}*/` : "h1 { color: rgb(12, 34, 56); --asset: url(./asset.svg); }"
+            void request.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ url: "https://cdn.example.com/styles/final.css", html, contentType: "text/css" }) })
             return
           }
           void request.respond({ status: 200, contentType: "application/json", body: JSON.stringify({
-            url: "https://example.com/article/", contentType: "text/html", html: `<html><head><title>Imported</title><style>body { width: 60vw; max-width: 550px; } h1 { color: navy; }</style>${Array.from({ length: 6 }, (_, i) => `<link rel="stylesheet" href="${i}.css">`).join("")}</head><body><h1>Imported URL document</h1><p>Static article content.</p><a href="../guide">Guide</a><script>window.parent.importExecuted = true</script><!--${"x".repeat(1_500_001)}--></body></html>`
+            url: "https://example.com/article/", contentType: "text/html", html: `<html lang="en" dir="rtl"><head><title>Imported</title><style>body { width: 60vw; max-width: 550px; } h1 { color: navy; }</style>${Array.from({ length: 6 }, (_, i) => `<link rel="stylesheet" href="${i}.css">`).join("")}<style media="print">h1 { color: rgb(0, 128, 0); } .article h1 { font-weight: 700; }</style><style media="screen">h1 { color: pink; }</style></head><body class="article" data-imported="yes"><h1>Imported URL document</h1><p>Static article content.</p><a href="../guide">Guide</a><script>window.parent.importExecuted = true</script><!--${"x".repeat(1_500_001)}--></body></html>`
           }) })
         } else void request.continue()
       })
@@ -582,7 +582,12 @@ describe("published developer documentation", () => {
       const frame = page.frames().find((item) => item !== page.mainFrame())!
       assert.equal(await frame.$eval("h1", (node) => node.textContent), "Imported URL document")
       assert.deepEqual(sheets, Array.from({ length: 6 }, (_, i) => `https://example.com/article/${i}.css`))
-      assert.equal(await frame.$eval("h1", (node) => getComputedStyle(node).color), "rgb(12, 34, 56)")
+      assert.equal(await frame.$eval("h1", (node) => getComputedStyle(node).color), "rgb(0, 128, 0)")
+      assert.equal(await frame.$eval("h1", node => getComputedStyle(node).direction), "rtl")
+      assert.equal(await frame.$eval("h1", node => getComputedStyle(node).fontWeight), "700")
+      assert.match(await frame.$eval("h1", node => getComputedStyle(node).getPropertyValue("--asset")), /https:\/\/cdn.example.com\/styles\/asset.svg/)
+      assert.equal(await frame.$eval("html", node => node.getAttribute("lang")), "en")
+      assert.equal(await frame.$eval("body", node => node.getAttribute("data-imported")), "yes")
       await page.setViewport({ width: 390, height: 844 })
       assert.equal(await frame.$eval(".h2p-page", (node) => {
         const paper = node.getBoundingClientRect()
@@ -590,7 +595,9 @@ describe("published developer documentation", () => {
       }), true, "author body widths must not crop the preview canvas")
       const html = await page.$eval("[data-html]", (node) => (node as HTMLTextAreaElement).value)
       assert.match(html, /https:\/\/example.com\/guide/)
-      assert.doesNotMatch(html, /<script/)
+      assert.doesNotMatch(html, /<(?:script|style|link)\b/)
+      assert.match(html, /<html[^>]+dir="rtl"/)
+      assert.match(html, /<body[^>]+class="article"/)
       await page.click("[data-open-code]")
       const code = await page.$eval("[data-code]", (node) => (node as HTMLTextAreaElement).value)
       assert.match(code, /Imported URL document/)

@@ -31,14 +31,14 @@ export const importWebpage = async (url: string, signal: AbortSignal) => {
   const source = await load(url, signal)
   const parsed = new DOMParser().parseFromString(source.html, "text/html")
   const base = absolute(parsed.querySelector("base[href]")?.getAttribute("href") ?? source.url, source.url) || source.url
-  const styles = [...parsed.querySelectorAll("style")].map((style) => resourceCss(style.textContent ?? "", base))
-  const links = [...parsed.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"][href]')]
+  const styles: string[] = []
   const warnings: string[] = []
-  for (const link of links) {
+  for (const node of parsed.querySelectorAll<HTMLStyleElement | HTMLLinkElement>('style, link[rel~="stylesheet"][href]')) {
     try {
-      const sheet = await load(absolute(link.getAttribute("href")!, base), signal, "css")
+      const sheet = node.tagName === "STYLE" ? { html: node.textContent ?? "", url: base }
+        : await load(absolute(node.getAttribute("href")!, base), signal, "css")
       const css = resourceCss(sheet.html, sheet.url)
-      styles.push(link.media ? `@media ${link.media} { ${css} }` : css)
+      styles.push(node.media ? `@media ${node.media} { ${css} }` : css)
     } catch (error) {
       signal.throwIfAborted()
       warnings.push(`样式表未加载：${error instanceof Error ? error.message : "请求失败"}`)
@@ -60,5 +60,5 @@ export const importWebpage = async (url: string, signal: AbortSignal) => {
     if (node.tagName === "A") { node.setAttribute("target", "_blank"); node.setAttribute("rel", "noopener noreferrer") }
   }
   if (!parsed.body.textContent?.trim() && !parsed.querySelector("img")) throw new Error("网页没有静态正文；动态页面可复制渲染后的 HTML 再体验。")
-  return { html: parsed.body.innerHTML, css: styles.join("\n"), url: source.url, warnings }
+  return { html: `<!doctype html>${parsed.documentElement.outerHTML}`, css: styles.join("\n"), url: source.url, warnings }
 }

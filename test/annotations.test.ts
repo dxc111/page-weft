@@ -15,6 +15,10 @@ it("validates independent annotation geometry without changing defaults", () => 
   assert.deepEqual(normalizeRenderRequest({ html: "Text", annotations: {} }).annotations, {})
   assert.deepEqual(normalizeRenderRequest({ html: "Text", annotations: { reserveEmptyColumn: false, className: "review notes" } }).annotations,
     { reserveEmptyColumn: false, className: "review notes" })
+  assert.equal(normalizeRenderRequest({ html: "Text", annotations: { excludeEmptyColumnClassName: "full:width" } }).annotations?.excludeEmptyColumnClassName, "full:width")
+  for (const excludeEmptyColumnClassName of ["", "two classes", "tabs\there", 12, null]) {
+    assert.throws(() => normalizeRenderRequest({ html: "Text", annotations: { excludeEmptyColumnClassName } }), /./)
+  }
   for (const layout of ["flex", "padding"] as const) {
     assert.equal(normalizeRenderRequest({ html: "Text", annotations: { layout } }).annotations?.layout, layout)
   }

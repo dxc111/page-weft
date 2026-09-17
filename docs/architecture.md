@@ -15,6 +15,8 @@ v1 固定以下边界：
 
 领域术语见仓库根目录的 [`CONTEXT.md`](../CONTEXT.md)，浏览器与 headless 分离决策见 [`ADR 0001`](adr/0001-separate-browser-preview-from-headless-export.md)。
 
+2026-09-17 的六项审查结论、实施范围和验收记录见[架构审查实施记录](architecture-deepening.md)。
+
 ## 2. 依赖方向
 
 ```text
@@ -66,6 +68,10 @@ Element、DocumentFragment 与脚本输出共用 `rendered-snapshot.ts` 捕获 C
 
 浏览器和 Node 都消费这个结果，不在分页阶段再次执行输入脚本。
 
+准备视口默认 800×600 CSS px，宿主通过 `scripts.viewport: { width, height }` 覆盖；尺寸必须为正整数，一次准备期间固定。该视口与 Physical Page 尺寸分别处理。请求 CSS 在首个输入脚本前安装，采用原生 adopted stylesheet 保持其在普通文档样式之后的顺序。快照保存最终 CSSOM，分页不再重复注入原始请求 CSS，移除的 stylesheet 不会复活。
+
+受控准备前复用已有转换保留 Pageweft 页选择器和脚注扩展，捕获时从存活的 CSSOM 规则恢复语义。`@import` 仍须由宿主内联，保留警告或严格资源错误。直接传入的宿主 DOM 不具备修改前的规则来源记录：未修改的 stylesheet 保留原文；已有 CSSOM 修改时以浏览器当前规则为准，不能保证重建浏览器已丢弃的非原生扩展。
+
 `src/browser/snapshot.ts` 共用节点替换与最终快照清理。Node 经 CDP 执行同一组自包含 DOM 函数，传入 JSON 编码的数据；浏览器直接调用。脚本关闭的输入、脚本结果与 fallback 均在进入内核前完成最终清理。Failure Policy 函数保留在宿主，只传递声明式决定。
 
 ### Failure Policy
@@ -79,6 +85,8 @@ Failure Policy 属于宿主代码，而不是分页内核的隐式全局 hook。
 - `replace`：用声明式 HTML/CSS fallback 替换失败节点。
 
 节点动作要求稳定 `sourceRef`；Document Failure 只能 abort/continue。策略具有独立超时，策略异常或无效返回值会终止任务。fallback 只应用一轮，不执行脚本，也不会递归进入 Failure Policy。
+
+失败按事件顺序调用宿主，诊断中的 `action` 表示该事件的宿主决定。同一真实节点仅应用最后一个非 `abort` 决定；`abort` 立即终止。节点 identity 不因移除而复用。`keep/continue` 无需目标仍存在；最终 `skip/replace` 的目标原本缺失，或父子节点的结构决定相互冲突时，明确返回 `POLICY_FAILED`。历史失败不因资源后来恢复而自动抵销。
 
 ### Pagination Kernel
 

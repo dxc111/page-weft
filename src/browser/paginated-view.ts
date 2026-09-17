@@ -119,7 +119,7 @@ export class PaginatedView {
       if (revision !== this.#revision) throw new PaginatedViewSupersededError()
     }
     try {
-      const prepared = await task.wait(() => prepareSourceHtml(input.html, execution.scripts, task.signal, baseUrl))
+      const prepared = await task.wait(() => prepareSourceHtml(input.html, execution.scripts, task.signal, baseUrl, input.css))
       current()
       const snapshot = await task.wait(() => handlePreparationFailures(
         prepared, execution.failurePolicy, execution.failurePolicyTimeoutMs, task.signal
@@ -139,7 +139,7 @@ export class PaginatedView {
       current()
       const runtime = await loadRuntime(frame, task.signal)
       current()
-      const renderRequest = { ...input, html: snapshot.html }
+      const renderRequest = { ...input, html: snapshot.html, css: execution.scripts?.enabled ? "" : input.css }
       const coreReport = parsePaginationReport(await task.wait(() => runtime.render(renderRequest, async () => {
         task.check()
         // Yield in the host's task queue so iframe continuations cannot starve cancellation timers.
@@ -151,7 +151,7 @@ export class PaginatedView {
         ...coreReport,
         warnings: [
           ...coreReport.warnings,
-          ...snapshot.failures.map((failure) => `${failure.code} 已按 ${failure.action} 继续`)
+          ...snapshot.failures.map((failure) => `${failure.code}：宿主决定 ${failure.action}`)
         ],
         diagnostics: {
           ...coreReport.diagnostics,

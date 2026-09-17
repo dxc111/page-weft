@@ -11,13 +11,15 @@ import {
 } from "../browser/failure-policy.js"
 import {
   preparationDocument,
+  defaultPreparationViewport,
+  parseStableSnapshot,
   type StableSnapshot
 } from "../browser/source-preparation.js"
 import { findChromiumExecutable } from "./chromium.js"
 import { restoreTocError } from "../toc.js"
 import { addPdfMetadata } from "./print-metadata.js"
 import { DEFAULT_RENDER_TIMEOUT_MS, RenderTask } from "../render-task.js"
-import { snapshotExpression } from "./snapshot.js"
+import { preparationStyleExpression, snapshotExpression } from "./snapshot.js"
 import { parseHeadlessOptions, type HeadlessPdfOptions } from "../render-options.js"
 export type { HeadlessPdfOptions } from "../render-options.js"
 import { RenderTimeoutError, restoreRenderError, type RenderPhase } from "../errors.js"
@@ -118,6 +120,7 @@ const configurePage = async (
 const prepareSource = async (
   context: BrowserContext,
   html: string,
+  css: string,
   options: HeadlessPdfOptions,
   timeoutMs: number
 ): Promise<Readonly<{ html: string; failures: ReadonlyArray<FailureRecord> }>> => {
@@ -129,11 +132,13 @@ const prepareSource = async (
       return { html: await page.evaluate<[], () => string>(snapshotExpression(html)), failures: [] }
     }
     const token = crypto.randomUUID()
+    await page.setViewport(options.scripts.viewport ?? defaultPreparationViewport)
     await page.setContent(preparationDocument(
-      html,
+      await page.evaluate<[], () => string>(preparationStyleExpression(html)),
       token,
       options.scripts,
-      options.baseDirectory ? `${localResourceOrigin}/` : options.baseUrl
+      options.baseDirectory ? `${localResourceOrigin}/` : options.baseUrl,
+      css
     ), {
       waitUntil: "domcontentloaded",
       timeout: options.scripts.timeoutMs ?? timeoutMs
@@ -144,7 +149,7 @@ const prepareSource = async (
       }).__H2P_PREPARATION_RESULT__
       return value?.token === expected ? value : undefined
     }, { timeout: (options.scripts.timeoutMs ?? 5_000) + 1_000 }, token)
-    const snapshot = await handle.jsonValue() as StableSnapshot & { token: string }
+    const snapshot = parseStableSnapshot(await handle.jsonValue())
     const resolutions = await decideFailures(
       snapshot.failures,
       options.failurePolicy,
@@ -187,7 +192,7 @@ export const renderPdf = async (
     assertSupportedChromium(browserVersion)
     const context = await task.wait(() => browser!.createBrowserContext(), (late) => late.close())
     phase = "prepare"
-    const prepared = await task.wait(() => prepareSource(context, request.html, { ...options, signal: task.signal }, task.remainingMs))
+    const prepared = await task.wait(() => prepareSource(context, request.html, request.css, { ...options, signal: task.signal }, task.remainingMs))
     phase = "layout"
     const page = await task.wait(() => context.newPage(), (late) => late.close())
     await configurePage(page, options.allowRemoteResources === true, task.remainingMs, options.baseDirectory)
@@ -221,14 +226,14 @@ export const renderPdf = async (
         }
         throw error
       }
-    }, { ...request, html: prepared.html }))
+    }, { ...request, html: prepared.html, css: options.scripts?.enabled ? "" : request.css }))
     if (!rendered.ok) throw restoreTocError(rendered.error)
     const coreReport = parsePaginationReport(rendered.report)
     const report = withBrowserMetrics({
       ...coreReport,
       warnings: [
         ...coreReport.warnings,
-        ...prepared.failures.map((failure) => `${failure.code} 已按 ${failure.action} 继续`)
+        ...prepared.failures.map((failure) => `${failure.code}：宿主决定 ${failure.action}`)
       ],
       diagnostics: {
         ...coreReport.diagnostics,

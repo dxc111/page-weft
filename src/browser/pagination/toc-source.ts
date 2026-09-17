@@ -9,7 +9,7 @@ export const tocStyles = `
 :where([data-pageweft-toc] ol) { list-style: none; padding-left: 1.25em; }
 :where([data-pageweft-toc] > ol) { padding-left: 0; }
 :where([data-pageweft-toc] li) { margin: .4em 0; }
-:where([data-pageweft-toc] a) { display: flex; align-items: baseline; gap: .5em; color: inherit; text-decoration: none; }
+:where([data-pageweft-toc] a) { display: flex; align-items: baseline; gap: .5em; color: inherit; text-decoration: none; break-inside: avoid; }
 :where([data-pageweft-toc-label]) { min-width: 0; overflow-wrap: anywhere; }
 :where([data-pageweft-toc-leader]) { flex: 1; min-width: 1em; border-bottom: 1px dotted; }
 :where([data-pageweft-page-number]) { flex: none; font-variant-numeric: tabular-nums; }

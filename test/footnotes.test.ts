@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { translateFootnoteCss } from "../src/browser/pagination/footnotes.js"
+import { restoreFootnoteCss } from "../src/browser/pagination/footnote-css.js"
 
 describe("footnote CSS translation", () => {
   it("exposes exact declarations without changing their media scope", () => {
@@ -47,6 +48,11 @@ describe("footnote CSS translation", () => {
 
     assert.equal(result.css, input)
     assert.equal(result.areaCss, "", "page-scoped styles must not leak into a global area rule")
+  })
+
+  it("restores only complete preparation declarations", () => {
+    const css = '.theme--h2p-footnote-float:hover { --other--h2p-footnote-float: left; content: "--h2p-footnote-float:"; --h2p-footnote-float: footnote; --h2p-footnote-policy: line !important; }'
+    assert.equal(restoreFootnoteCss(css), '.theme--h2p-footnote-float:hover { --other--h2p-footnote-float: left; content: "--h2p-footnote-float:"; float: footnote; footnote-policy: line !important; }')
   })
 
   it("keeps declaration offsets after area removal, comments and earlier insertions", () => {

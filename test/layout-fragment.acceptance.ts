@@ -69,6 +69,64 @@ describe("layout-preserving fragmentation", () => {
   })
 
   for (const display of ["grid", "flex"]) {
+    it(`remeasures continued ${display} items on alternating page widths`, async () => {
+      const page = await browser.newPage()
+      try {
+        await page.setContent("<!doctype html><main></main>")
+        const result = await page.evaluate(async ({ bundle, display }) => {
+          const url = URL.createObjectURL(new Blob([bundle], { type: "text/javascript" }))
+          const { PaginatedView } = await import(url) as typeof import("../src/index.js")
+          const view = new PaginatedView(document.querySelector("main")!)
+          const text = Array.from({ length: 100 }, (_, i) => `WORD_${i}_END alpha beta gamma. `).join("")
+          try {
+            const rendered = await view.render({ source: `<div class="layout"><p id="first">${text}</p><p id="second">${text}</p></div>`,
+              css: `@page{size:A5;margin:15mm}@page:left{margin-left:35mm;margin-right:35mm}body{font:14px/20px sans-serif}.layout{display:${display};grid-template-columns:1fr 1fr}.layout>p{flex:1;min-width:0;margin:0}`,
+              outline: false, oversizeMode: "error" })
+            return { text: rendered.pages.map(page => page.textContent).join(""),
+              ids: ["first", "second"].map(id => rendered.frame.contentDocument!.querySelectorAll(`#${id}`).length),
+              widths: rendered.pages.map(page => page.querySelector(".layout>p")!.getBoundingClientRect().width),
+              overflow: rendered.pages.flatMap(page => {
+                const body = page.querySelector(".h2p-page-body")!.getBoundingClientRect()
+                const range = document.createRange()
+                range.selectNodeContents(page.querySelector(".layout")!)
+                return [...range.getClientRects()].map(rect => Math.max(body.left - rect.left, rect.right - body.right))
+              }) }
+          } finally { view.destroy(); URL.revokeObjectURL(url) }
+        }, { bundle, display })
+        assert.ok(result.widths.length >= 3)
+        assert.ok(result.widths[0]! > result.widths[1]! + 50)
+        assert.ok(Math.abs(result.widths[0]! - result.widths[2]!) < 1)
+        assert.ok(Math.max(...result.overflow) < 1)
+        assert.deepEqual(result.ids, [1, 1])
+        for (let i = 0; i < 100; i++) assert.equal(result.text.split(`WORD_${i}_END`).length - 1, 2)
+      } finally { await page.close() }
+    })
+
+    it(`keeps consumed progress when ${display} groups change on a wider page`, async () => {
+      const page = await browser.newPage()
+      try {
+        await page.setContent("<!doctype html><main></main>")
+        const result = await page.evaluate(async ({ bundle, display }) => {
+          const url = URL.createObjectURL(new Blob([bundle], { type: "text/javascript" }))
+          const { PaginatedView } = await import(url) as typeof import("../src/index.js")
+          const view = new PaginatedView(document.querySelector("main")!)
+          const text = Array.from({ length: 45 }, (_, i) => `LINE_${i}_END`).join("<br>")
+          try {
+            const rendered = await view.render({ source: `<div class="layout"><p id="long">${text}</p><p id="tail">TAIL</p></div>`,
+              css: `@page{size:A5;margin:12mm}@page:first{margin-left:40mm;margin-right:40mm}body{font:14px/20px sans-serif}.layout{display:${display};grid-template-columns:repeat(auto-fit,minmax(160px,1fr));flex-wrap:wrap}.layout>p{width:160px;flex:none;margin:0}`,
+              outline: false, oversizeMode: "error" })
+            return { text: rendered.pages.map(page => page.textContent).join(""), pages: rendered.pages.length,
+              ids: ["long", "tail"].map(id => rendered.frame.contentDocument!.querySelectorAll(`#${id}`).length), warnings: rendered.report.warnings }
+          } finally { view.destroy(); URL.revokeObjectURL(url) }
+        }, { bundle, display })
+        assert.ok(result.pages >= 2)
+        assert.deepEqual(result.warnings, [])
+        assert.deepEqual(result.ids, [1, 1])
+        assert.equal(result.text.split("TAIL").length - 1, 1)
+        for (let i = 0; i < 45; i++) assert.equal(result.text.split(`LINE_${i}_END`).length - 1, 1)
+      } finally { await page.close() }
+    })
+
     for (const media of ["img", "svg"]) for (const placement of ["", "margin-right:20px", "order:2", "delayed"]) {
       it(`emits a direct ${media} item once across ${display} continuation pages (${placement || "default"})`, async () => {
         const page = await browser.newPage()

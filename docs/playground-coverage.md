@@ -36,6 +36,7 @@ Playground 有 21 份可编辑文档，按阅读与出版、业务文档、排�
 - “书店活动周报”在输入脚本中校验数据。将到场改为大于报名会准备失败；将信号名称改错可以观察准备超时。运行中的任务可取消；再次运行替代旧任务。
 - “缺少照片的巡检记录”使用 `failurePolicy`：已知装饰资源 `skip`，已知现场照片 `replace`，其他失败 `abort`。若业务确实允许保留失败节点，可在导出的函数中返回 `{ action: 'keep' }`；Document Failure 只能选择 `abort` 或 `continue`，不能用节点替换处理。
 - 浏览器与 Node 接入代码均保留示例的布局参数、准备函数、脚本就绪设置及失败处理函数；切换示例、恢复、导入网址时同步更新或清除对应运行配置。
+- 网址导入按原文档顺序合并内联与外链样式，保留各自的 `media`；外链资源以最终响应地址解析。保留 `html/body` 的语言、方向、类名和数据属性，清除脚本及已抽取的样式节点。验收同时检查级联顺序、打印媒体、RTL 和生成接入代码。
 - 正式站点每次 HTML 响应生成 CSP nonce，Playground 将它传入 `scripts.nonce`；浏览器接入代码也读取宿主当前 nonce。未带 nonce 的主页面内联脚本继续被阻止，输入脚本只在不具备宿主同源权限的准备 iframe 中执行。
 - 浏览器的 `Element`、`DocumentFragment` 输入与销毁由宿主管理；当前表单和 Canvas 示例展示 `Element` 快照。Node 资源基准目录、网络许可、CLI 参数以及 `printDocument` / `completePdf` 的宿主打印流程见 [浏览器接入](content/browser.md)、[Node 与 CLI](content/node.md)及 [Desktop 集成](desktop-integration.md)。这些是宿主能力，不用页面排版假装运行它们。
 

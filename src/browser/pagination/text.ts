@@ -267,7 +267,7 @@ function* bestEndForPage(
   // A complete remainder needs no break preference or widow adjustment.
   if (best === map.boundaries.length - 1) return best
   const preferred = preferredBreak(map, startIndex, best)
-  if (writer.annotations.reserveEmptyColumn || !writer.annotations.enabled) {
+  if (!writer.annotations.enabled || writer.annotations.reserveEmptyColumn && !writer.request.annotations?.excludeEmptyColumnClassName) {
     const ruled = yield* applyLineRules(source, map, startIndex, preferred, writer, lineRules)
     return linePolicyBreak(source, map, startIndex, ruled, writer)
   }

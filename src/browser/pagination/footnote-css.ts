@@ -78,3 +78,14 @@ export const translateFootnoteCss = (sourceCss: string) => {
   const policy = appendCustomProperty(displayed, "footnote-policy", "auto|line|block")
   return { css: policy.css, areaCss: area.areaCss, found: floated.count > 0 }
 }
+
+export const restoreFootnoteCss = (css: string) => {
+  for (const [property, custom] of Object.entries(customProperties)) {
+    const matches = [...syntaxMask(css).matchAll(new RegExp(`(^|[;{])(\\s*)${custom}(?=\\s*:)`, "g"))]
+    for (const match of matches.reverse()) {
+      const start = match.index + match[1]!.length + match[2]!.length
+      css = css.slice(0, start) + property + css.slice(start + custom.length)
+    }
+  }
+  return css
+}

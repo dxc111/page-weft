@@ -117,6 +117,11 @@ const indexSnapshot = (source: HTMLElement): Snapshot => {
 
 const sourceFrom = (html: string, request: RenderRequest, warnings: string[]) => {
   const parsed = new DOMParser().parseFromString(html, "text/html")
+  if (parsed.querySelector("[data-h2p-unresolved-import]")) {
+    const message = "@import 样式表未包含在输入快照中；请先内联导入的样式"
+    if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
+    warnings.push(message)
+  }
   const embeddedCss = [...parsed.querySelectorAll("style")].map((style) => {
     const css = style.textContent ?? ""
     return style.media ? `@media ${style.media} { ${css} }` : css

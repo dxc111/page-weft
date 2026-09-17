@@ -2,15 +2,10 @@ import type { PaginationReport } from "../pagination-report.js"
 import type { PrintDocument } from "../print-document.js"
 import { collectPrintMetadata } from "./print-metadata.js"
 import { sanitizeSnapshot } from "./sanitize-snapshot.js"
+import { cloneRenderedTree } from "./rendered-snapshot.js"
 
 export const createPrintDocument = (source: Document, report: PaginationReport, tocOutline: boolean): PrintDocument => {
-  const clone = source.cloneNode(true) as Document
-  const styles = [...source.querySelectorAll("style")]
-  clone.querySelectorAll("style").forEach((style, index) => {
-    // Print-media normalization mutates CSSOM; textContent alone loses those rules.
-    const sheet = styles[index]?.sheet
-    if (sheet) style.textContent = [...sheet.cssRules].map((rule) => rule.cssText).join("\n")
-  })
+  const clone = cloneRenderedTree(source)
   clone.querySelectorAll("[data-h2p-paginated-view]").forEach((node) => node.remove())
   sanitizeSnapshot(clone)
   if (!clone.querySelector("base")) {

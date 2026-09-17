@@ -78,9 +78,9 @@ export function* tablePaginationSteps(
       setTableEnd(shell, table, rowIndex + 1 === grid.rows.length)
       const split = yield* splitTableRow(table, (firstCellPart) => {
         const part = createTableShell(table, first && firstCellPart, columns)
-        replaceGridRows(part, grid, rowIndex, rowIndex + 1)
+        const sources = replaceGridRows(part, grid, rowIndex, rowIndex + 1)
         setTableEnd(part, table, rowIndex + 1 === grid.rows.length)
-        return part
+        return { table: part, sources }
       }, writer, path)
       rowIndex += 1
       if (!split) writer.forcePlace(table, shell, path, "table row group")

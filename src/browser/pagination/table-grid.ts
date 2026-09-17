@@ -60,6 +60,7 @@ export const replaceGridRows = (
   start: number,
   end: number
 ) => {
+  const sources = new Map<HTMLTableCellElement, HTMLTableCellElement>()
   table.querySelectorAll(":scope > tbody").forEach((body) => body.remove())
   const bodies = new Map<HTMLTableSectionElement, HTMLTableSectionElement>()
 
@@ -92,9 +93,11 @@ export const replaceGridRows = (
         clone.setAttribute("aria-hidden", "true")
       }
       rowClone.append(clone)
+      sources.set(clone, cell.source)
     }
     body.append(rowClone)
   }
+  return sources
 }
 
 export const inferredColumns = (table: HTMLTableElement) => {
