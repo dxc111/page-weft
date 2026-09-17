@@ -51,6 +51,7 @@ console.log(result.report.diagnostics.pageOverflow.count)
 | `toc` | boolean 或 TocOptions | 关闭 |
 | `outline` | boolean 或 OutlineOptions；独立书签默认收集 h1–h6 | 随 toc；无 toc 时关闭 |
 | `pageTemplate` | `{ header?, footer?, firstPage? }`，HTML 页边距模板 | 无 |
+| `annotations` | `{ layout?, widthMm?, gapMm?, noteGapMm?, reserveEmptyColumn?, className? }`，独立右侧批注；`layout` 为 `"flex"` 或 `"padding"`，宽度为有限正数，间距为有限非负数 | 关闭；启用后 `layout: "flex"`，尺寸分别为 34、6、2 mm，`reserveEmptyColumn: true`，无自定义类名 |
 
 内容中的 `@page` 可以覆盖默认页面几何；例如其他纸型可使用 `css: "@page { size: A5; }"`。CSS 被解释为 print media；资源路径仍由宿主页面的 URL 环境决定。
 
@@ -72,7 +73,7 @@ console.log(result.report.diagnostics.pageOverflow.count)
 
 ### 返回值
 
-`pageCount` 是页数，`pages` 是页面元素数组，`frame` 是承载分页结果的 iframe。`report` 包含警告、溢出页、列表、脚注、性能及可选目录。`durationMs` 只表示内核诊断耗时；统计用户等待的完整耗时应在调用前后使用 `performance.now()`。
+`pageCount` 是页数，`pages` 是页面元素数组，`frame` 是承载分页结果的 iframe。`report` 包含警告、溢出页、列表、脚注、性能及可选目录；有有效批注时还包含独立的 `diagnostics.annotations`。`durationMs` 只表示内核诊断耗时；统计用户等待的完整耗时应在调用前后使用 `performance.now()`。
 
 `printDocument` 是已完成排版的 HTML、纸张尺寸、页数和书签目标，可跨 IPC 传递，并在视图销毁后继续使用。宿主直接打印其 `html`，无需再次分页；`pageweft/node` 的 `completePdf()` 校验实际 PDF 并添加书签。外部资源字节未打包。详见[Desktop 接入](#/desktop)。
 

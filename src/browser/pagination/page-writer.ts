@@ -137,15 +137,19 @@ export class PageWriter {
     if (this.annotations.enabled) {
       const reserve = !blank && (this.annotations.reserveEmptyColumn || this.annotations.pending.length > 0)
       page.classList.toggle("h2p-page-annotated", reserve)
-      const main = document.createElement("div")
-      main.className = "h2p-main-flow"
-      main.append(content, footnoteArea)
+      if (this.request.annotations?.layout === "padding") pageContent.append(content, footnoteArea)
+      else {
+        const main = document.createElement("div")
+        main.className = "h2p-main-flow"
+        main.append(content, footnoteArea)
+        pageContent.append(main)
+      }
       annotationArea = document.createElement("aside")
       annotationArea.className = "h2p-annotations"
       annotationArea.classList.add(...(this.request.annotations?.className ?? "").split(/[\t\n\f\r ]+/).filter(Boolean))
       annotationArea.hidden = !reserve
       annotationArea.setAttribute("aria-label", "批注")
-      pageContent.append(main, annotationArea)
+      pageContent.append(annotationArea)
     } else pageContent.append(content, footnoteArea)
     page.append(pageContent)
     this.output.append(page)

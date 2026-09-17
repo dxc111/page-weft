@@ -18,6 +18,7 @@
 
 ```ts
 annotations: {
+  layout: "flex",
   widthMm: 34,
   gapMm: 6,
   noteGapMm: 2,
@@ -26,7 +27,7 @@ annotations: {
 }
 ```
 
-右栏固定在纸张右侧，尺寸配置控制栏宽、栏间距和批注间距，示例尺寸同时作为默认值。`reserveEmptyColumn` 默认 `true`，`className` 默认不设置。宽度必须为有限正数，间距必须为有限非负数；每种实际纸张和页边距组合都必须留下有效正文宽度，否则返回输入错误。
+常规从左向右排版时，右栏位于纸张右侧，尺寸配置控制栏宽、栏间距和批注间距，示例尺寸同时作为默认值。`layout` 默认 `"flex"`；选择 `"padding"` 时，批注栏在 RTL 中也固定于物理右侧。`reserveEmptyColumn` 默认 `true`，`className` 默认不设置。宽度必须为有限正数，间距必须为有限非负数；每种实际纸张和页边距组合都必须留下有效正文宽度，否则返回输入错误。
 
 批注使用独立的 HTML 标记建立正文锚点与批注内容的关联；不使用 `doc-footnote`、`data-footnote` 或 `float: footnote`。输入为：
 
@@ -213,3 +214,19 @@ prepare source, footnotes, and annotations separately
 200 条短批注的原生浏览器布局次数由 12958 降至 1370。独立响应性观测中，43 页长批注的最大 Long Task 为 353ms；设定 1 秒超时，约 1.08 秒返回 `RENDER_TIMEOUT`。续排期间主动取消及 iframe 清理另有行为测试。
 
 11 页样本的总耗时在此次三轮对照中增加约 0.17 秒，不能把减少测量次数表述为所有输入都更快。资源准备、首个正文块和最终快照仍可能产生长任务；本轮未证明全流程满足 50ms 批次预算，也未进行 Lattics/Electron 或物理打印验收。原始计时、计数脚本和日志保存在 `.tmp/performance-fix/`。
+
+## 可选批注栏布局（2026-09-17）
+
+场景：Lattics 组件对照验证了两种栏布局的可行性，但不同浏览器和内容下没有一致的性能优势，调用方希望按运行环境选择。
+
+目标：增加 `annotations.layout: "flex" | "padding"`，默认 `"flex"` 保留既有 DOM 和排版；不新增平行分页实现。
+
+- `"flex"` 保留 `.h2p-main-flow` 和横向 Flex；`"padding"` 将正文与脚注直接放入页内容区，以右 padding 预留空间，批注栏绝对定位。
+- 两种模式共用尺寸、按页留栏、批注测量、定位、续页和取消逻辑；空白页及无批注文档不占右栏。浏览器与 Node PDF 使用同一参数。
+- 公共输入校验仅接受这两个枚举值；省略字段保持默认行为。
+- 批注验收按两种模式运行，覆盖空栏收起、失败回滚、Grid/Flex 内容、长批注和脚注独立续页、具名页面、快照打印与 Node PDF；另检查默认兼容及 padding 模式的 RTL 右侧定位。
+- `className` 仍作用于批注栏，文字内边距应通过 `.h2p-annotation-body` 设置；布局选项不改变绝对定位条目对容器 padding 的既有处理。
+
+此前隔离组件对照结果保存在 `.tmp/sidebar-layout-comparison/REPORT.md`，不作为本次公共参数已通过回归的替代证据。
+
+本次验证：构建通过；49 项单元用例均已通过（初次运行的一项本地服务监听被沙箱限制，允许监听后重跑通过）。两种布局的批注专项共 42/42 通过，浏览器快照与 Node PDF 分页一致；两份共存样例 PDF 渲染为 PNG 后文件完全相同，已查看。扩展浏览器回归初次 51/52 通过，唯一失败为无批注的懒加载图片用例超过 2 秒；串行对照中，改动前构建同样超时，当前构建重跑通过，因此保留为计时波动记录，不修改超时阈值。类型检查仍只有 `test/complete-pdf.test.ts:53` 的既有 `pageLabels: undefined` 错误。本轮日志保存在 `.tmp/annotations/layout-*.log`，未修改 Lattics 的内置 SDK。

@@ -9,7 +9,7 @@ import type { PaginatedViewRequest } from "../src/index.js"
 import { chromiumExecutable } from "./support/chromium.js"
 import { nodeLibrary } from "./support/library.js"
 
-describe("anchored annotations alongside footnotes", () => {
+for (const layout of ["flex", "padding"] as const) describe(`anchored annotations alongside footnotes (${layout})`, () => {
   let browser: Browser, page: Page
   let coreBundle: string
   before(async () => {
@@ -61,7 +61,7 @@ describe("anchored annotations alongside footnotes", () => {
   }, input)
 
   const css = "@page{size:110mm 130mm;margin:10mm}body{font:12px/1.5 sans-serif}p{margin:0 0 12px}.comment{font:10px/1.4 sans-serif}"
-  const annotations = { widthMm: 25, gapMm: 5, noteGapMm: 2 }
+  const annotations = { layout, widthMm: 25, gapMm: 5, noteGapMm: 2 }
   const probe = async (input: RenderInput, maxOperations = 1_000_000) => {
     const isolated = await browser.newPage()
     try {
@@ -107,6 +107,22 @@ describe("anchored annotations alongside footnotes", () => {
     }
     assert.equal(result.report.diagnostics.pageOverflow.count, 0)
   }
+
+  it("selects the requested layout while retaining the default flex output", async () => {
+    const source = '<p data-pageweft-annotation-ref="c">Anchor</p><aside id="c" data-pageweft-annotation>Comment.</aside>'
+    const defaults = { widthMm: 25, gapMm: 5, noteGapMm: 2 }
+    const baseline = await render({ source, css, annotations: defaults })
+    const selected = await render({ source, css, annotations })
+    assert.deepEqual(selected.pages, baseline.pages)
+    assert.match(baseline.snapshot.html, /class="h2p-main-flow"/)
+    assert.equal(selected.snapshot.html.includes('class="h2p-main-flow"'), layout === "flex")
+    assertLayout(selected)
+    if (layout === "padding") {
+      const rtl = await render({ source, css: css + "body{direction:rtl}", annotations })
+      assert.ok(rtl.pages[0]!.notes[0]!.left > rtl.pages[0]!.bodyRight)
+      assertLayout(rtl)
+    }
+  })
 
   it("keeps footnotes independent and aligns sparse comments with their source lines", async () => {
     const result = await render({ source: '<p style="margin-top:40px"><span data-pageweft-annotation-ref="c1">First anchor</span>' +
@@ -240,7 +256,7 @@ describe("anchored annotations alongside footnotes", () => {
   it("schedules tail continuations, bounds text probes and enforces operation limits", async t => {
     const text = 'Comment context with evidence. '.repeat(2000)
     const input = { html: `<p data-pageweft-annotation-ref="c">Anchor</p><aside id="c" data-pageweft-annotation>${text}</aside>`,
-      css: 'body{font:12px/1.5 sans-serif}', annotations: { widthMm: 30, gapMm: 6, reserveEmptyColumn: false } }
+      css: 'body{font:12px/1.5 sans-serif}', annotations: { layout, widthMm: 30, gapMm: 6, reserveEmptyColumn: false } }
     const result = await probe(input)
     assert.equal(result.text, text)
     assert.ok(result.report.pageCount > 30)
@@ -278,7 +294,7 @@ describe("anchored annotations alongside footnotes", () => {
   })
 
   it("cancels the preview while tail annotations are still being paginated", async () => {
-    const result = await page.evaluate(async () => {
+    const result = await page.evaluate(async layout => {
       const entry = "/browser.js"
       const { PaginatedView, PageweftError } = await import(entry) as typeof import("../src/index.js")
       const container = document.querySelector("#preview")!
@@ -291,13 +307,13 @@ describe("anchored annotations alongside footnotes", () => {
       }, 0)
       try {
         await view.render({ source: '<p data-pageweft-annotation-ref="c">Anchor</p><aside id="c" data-pageweft-annotation>' +
-          'Comment context with evidence. '.repeat(2000) + '</aside>', annotations: { widthMm: 30, gapMm: 6 } },
+          'Comment context with evidence. '.repeat(2000) + '</aside>', annotations: { layout, widthMm: 30, gapMm: 6 } },
           { signal: controller.signal, timeoutMs: 0 })
         return { code: "completed", stoppedAt, frames: container.querySelectorAll("iframe").length }
       } catch (error) {
         return { code: error instanceof PageweftError ? error.code : "unknown", stoppedAt, frames: container.querySelectorAll("iframe").length }
       } finally { clearInterval(timer); view.destroy() }
-    })
+    }, layout)
     assert.equal(result.code, "RENDER_ABORTED")
     assert.ok(result.stoppedAt >= 3)
     assert.equal(result.frames, 0)
@@ -335,7 +351,7 @@ describe("anchored annotations alongside footnotes", () => {
     assert.equal(plain.pages[0]!.bodyWidth, enabled.pages[0]!.bodyWidth)
     assert.equal(enabled.report.diagnostics.annotations, undefined)
     await assert.rejects(render({ source: '<p id="c" data-pageweft-annotation-ref="c">Text</p><aside id="c" data-pageweft-annotation>Comment.</aside>', css, annotations }), /唯一/)
-    await assert.rejects(render({ source: '<p data-pageweft-annotation-ref="c">Text</p><aside id="c" data-pageweft-annotation>Comment.</aside>', css, annotations: { widthMm: 200 } }), /有效宽度/)
+    await assert.rejects(render({ source: '<p data-pageweft-annotation-ref="c">Text</p><aside id="c" data-pageweft-annotation>Comment.</aside>', css, annotations: { layout, widthMm: 200 } }), /有效宽度/)
   })
 
   it("excludes comment headings from the TOC and reports invisible anchors", async () => {
@@ -401,9 +417,9 @@ describe("anchored annotations alongside footnotes", () => {
       assert.equal((await PDFDocument.load(headless.bytes)).getPageCount(), result.report.pageCount)
       assert.deepEqual(headless.report.diagnostics.annotations, result.report.diagnostics.annotations)
       await mkdir(".tmp/annotations", { recursive: true })
-      await writeFile(".tmp/annotations/coexist.pdf", bytes)
-      await writeFile(".tmp/annotations/coexist.html", result.snapshot.html)
-      await print.screenshot({ path: ".tmp/annotations/coexist.png", fullPage: true })
+      await writeFile(`.tmp/annotations/coexist-${layout}.pdf`, bytes)
+      await writeFile(`.tmp/annotations/coexist-${layout}.html`, result.snapshot.html)
+      await print.screenshot({ path: `.tmp/annotations/coexist-${layout}.png`, fullPage: true })
       assertLayout(result)
     } finally { await print.close() }
   })

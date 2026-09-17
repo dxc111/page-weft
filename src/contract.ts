@@ -38,6 +38,7 @@ export const RenderRequestSchema = Schema.Struct({
   numbering: Schema.optionalWith(NumberingSchema, { exact: true }),
   sections: Schema.optionalWith(Schema.Array(PageSectionSchema), { exact: true }),
   annotations: Schema.optionalWith(Schema.Struct({
+    layout: Schema.optionalWith(Schema.Literal("flex", "padding"), { exact: true }),
     widthMm: Schema.optionalWith(Schema.Number.pipe(Schema.finite(), Schema.positive()), { exact: true }),
     gapMm: Schema.optionalWith(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()), { exact: true }),
     noteGapMm: Schema.optionalWith(Schema.Number.pipe(Schema.finite(), Schema.nonNegative()), { exact: true }),

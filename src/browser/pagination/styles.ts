@@ -53,9 +53,15 @@ html, body { margin: 0 !important; padding: 0 !important; background: transparen
   border-top: .2mm solid currentColor;
 }
 .h2p-footnotes:empty { display: none !important; }
+${request.annotations?.layout === "padding" ? `
+.h2p-page-content { box-sizing: border-box !important; padding-right: 0 !important; }
+.h2p-page-annotated > .h2p-page-content { padding-right: calc(var(--h2p-annotation-width) + var(--h2p-annotation-gap)) !important; }
+.h2p-annotations { position: absolute !important; top: 0 !important; right: 0 !important; width: var(--h2p-annotation-width) !important; height: 100% !important; box-sizing: border-box !important; }
+` : `
 .h2p-page-annotated > .h2p-page-content { flex-direction: row !important; gap: var(--h2p-annotation-gap) !important; }
 .h2p-main-flow { flex: 1 1 0 !important; min-width: 0 !important; height: 100% !important; display: flex !important; flex-direction: column !important; }
 .h2p-annotations { flex: 0 0 var(--h2p-annotation-width) !important; height: 100% !important; position: relative !important; box-sizing: border-box !important; }
+`}
 .h2p-annotations[hidden] { display: none !important; }
 :where(.h2p-annotations) { font-size: .82em; line-height: 1.4; }
 .h2p-annotation { position: absolute !important; top: 0; left: 0 !important; width: 100% !important; margin: 0 !important; box-sizing: border-box !important; display: flow-root !important; overflow-wrap: anywhere; }
