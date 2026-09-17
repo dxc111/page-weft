@@ -8,8 +8,28 @@ import form from "./samples/handover-form.html?raw"
 import handbook from "./samples/release-handbook.html?raw"
 import weekly from "./samples/weekly-report.html?raw"
 import fallback from "./samples/resource-fallback.html?raw"
+import reviewComments from "./samples/review-comments.html?raw"
 
 export const featureExamples: readonly PlaygroundExample[] = [
+  {
+    id: "annotations", title: "书稿校读记录", category: "阅读与出版", summary: "右侧批注 · 正文对齐 · 页底脚注共存",
+    features: ["批注", "右栏", "定位对齐", "碰撞避让", "长文", "无批注页", "脚注共存", "annotations"],
+    description: "原创长篇随笔，批注分散在开头、中段和结尾，穿插连续无批注页。同一段的两条批注自动避让；无批注页恢复全宽，来源脚注独立排在页底。",
+    request: { source: reviewComments, format: "A5", marginMm: 15,
+      pageTemplate: { footer: '<span>给街角留一盏灯 · <span data-pageweft-page></span> / <span data-pageweft-pages></span></span>' },
+      annotations: { widthMm: 30, gapMm: 6, noteGapMm: 3, reserveEmptyColumn: false, className: "review-notes" }, css: `
+body { font: 14px/1.8 "Songti SC", serif; color: #243c3d; }
+h1 { font-size: 27px; line-height: 1.4; } h2 { font-size: 18px; break-after: avoid; }
+.section-opening { break-inside: avoid; }
+.eyebrow { font: 10px/1.5 system-ui, sans-serif; color: #687b77; }
+p { margin: 0 0 14px; orphans: 2; widows: 2; }
+[data-pageweft-annotation-ref] { text-decoration: underline; text-decoration-color: #a3b5a6; text-underline-offset: 3px; }
+.review-notes { font: 10px/1.6 system-ui, sans-serif; color: #52665d; }
+.review-comment { border-left: 1px solid #a3b5a6; padding-left: 7px; }
+.review-comment p { margin: 4px 0 0; }
+[role="doc-footnote"] { font: 10px/1.6 system-ui, sans-serif; }
+@page { @footnote { border-top: 1px solid #a3b5a6; padding-top: 8px; } }` }
+  },
   {
     id: "lists", title: "街区工作坊执行手册", category: "业务文档", summary: "多级列表 · 长步骤 · 跳号与倒序",
     features: ["复杂列表", "ol", "ul", "start", "reversed", "value", "break-inside", "勾选清单"],

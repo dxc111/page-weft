@@ -147,6 +147,22 @@ describe("published developer documentation", () => {
           assert.ok(await frame.$('[data-h2p-footnote-continuation]'))
           assert.ok(await frame.$$eval('.h2p-footnotes', areas => areas.filter(a => a.textContent!.trim()).every(a => parseFloat(getComputedStyle(a).paddingTop) >= 10)))
         }
+        if (example === 'annotations') {
+          assert.ok(report.pageCount >= 6, 'the review manuscript spans several pages')
+          assert.equal(report.diagnostics.footnotes.placed, 1)
+          assert.equal(report.diagnostics.annotations.placed, 4)
+          assert.ok(await frame.$('.h2p-main-flow .h2p-footnotes'))
+          assert.ok(await frame.$('.h2p-annotations .h2p-annotation'))
+          const sheets = await frame.$$eval('.h2p-page', nodes => nodes.map(node => ({
+            annotated: !!node.querySelector('.h2p-annotation'),
+            width: node.querySelector('.h2p-page-body')!.getBoundingClientRect().width
+          })))
+          assert.ok(sheets.filter(sheet => sheet.annotated).length >= 3)
+          assert.ok(sheets.filter(sheet => !sheet.annotated).length >= 2)
+          assert.ok(sheets.some((sheet, index) => !sheet.annotated && sheets.slice(0, index).some(previous => previous.annotated) && sheets.slice(index + 1).some(next => next.annotated)), 'unannotated pages appear between annotated pages')
+          assert.ok(sheets.filter(sheet => !sheet.annotated).every(sheet => sheet.width > sheets.find(item => item.annotated)!.width + 100))
+          assert.ok(await frame.$('.h2p-annotations.review-notes'))
+        }
         if (example === 'binding') {
           assert.ok(report.diagnostics.blankPageCount > 0)
           assert.ok(await frame.$$eval('.opening h1', headings => headings.every(h => Number((h.closest('.h2p-page') as HTMLElement).dataset.pageNumber) % 2 === 1)))
