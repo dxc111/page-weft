@@ -2,7 +2,9 @@ import type { RenderRequest } from "../../src/contract.js"
 
 export type StressCase = {
   id: string; family: string; input: { -readonly [K in keyof RenderRequest]: RenderRequest[K] }; sample?: boolean; probe?: boolean
-  expect?: { error?: string; overflow?: boolean; pages?: number; footnotes?: number; empty?: boolean }
+  expect?: { error?: string; overflow?: boolean; pages?: number; footnotes?: number; empty?: boolean
+    pageBox?: "sheet" | "content"; pageSizes?: ReadonlyArray<readonly [number, number]>
+    pageLabels?: readonly string[]; targets?: Readonly<Record<string, number>> }
 }
 const prose = "分页必须保留中文、English words、e\u0301、👩🏽‍💻及标点。长段落应当连续，图片应完整。"
 const escape = (s: string) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;")
@@ -24,6 +26,26 @@ const rng = (seed: number) => () => { seed = (Math.imul(seed, 1664525) + 1013904
 
 export function cases(assets: string, count: number, seed: number, hasFont: boolean): StressCase[] {
   const result: StressCase[] = []
+  for (const pageBox of ["sheet", "content"] as const) {
+    const c = make(`mixed-paper-${pageBox}`, "page-semantics", t => `<p>${t("A5")}</p><section style="page:wide"><p>${t("A4 landscape")}</p></section>`,
+      "@page{size:A5;margin:10mm}@page wide{size:A4 landscape;margin:15mm}",
+      { sample: true, expect: { pages: 2, pageBox, pageSizes: [[148, 210], [297, 210]] } })
+    if (pageBox === "content") delete c.input.pageTemplate
+    result.push(c)
+  }
+  const folios = make("logical-folios", "page-semantics", t =>
+    `<section id="cover"><h1 id="title">${t("Cover")}</h1></section><nav id="contents"></nav>` +
+    `<section id="body"><h1 id="chapter">${t("Chapter")}</h1></section><section id="appendix"><h1 id="extra">${t("Appendix")}</h1></section>`,
+    "@page:first{margin:10mm}", { sample: true, expect: { pages: 4, pageLabels: ["", "i", "1", "A-1"], targets: { title: 1, chapter: 3, extra: 4 } } })
+  folios.input.toc = { container: "#contents" }
+  folios.input.sections = [{ from: "#cover", numbering: false }, { from: "#contents", numbering: { style: "lower-roman", start: 1 } },
+    { from: "#body", numbering: { start: 1 } }, { from: "#appendix", numbering: { start: 1, prefix: "A-" } }]
+  result.push(folios)
+  result.push(make("placement-rollback", "placement", t => `<div data-stress-box style="height:120mm"></div><article id="shared">` +
+    `<h2>${t("Keep this heading")}<a role="doc-noteref" href="#shared-note"></a></h2><p>${t(prose.repeat(3))}</p>` +
+    `<table><tbody>${Array.from({ length: 5 }, (_, i) => `<tr><td>${t(prose.repeat(15))}${i === 0 ? '<a role="doc-noteref" href="#cell-note"></a>' : ''}</td><td>${t(`row ${i}`)}</td></tr>`).join("")}</tbody></table></article>` +
+    `<aside id="shared-note" role="doc-footnote"><em>${t(prose.repeat(4))}</em></aside><aside id="cell-note" role="doc-footnote">${t("Cell note")}</aside>`,
+    "aside{footnote-policy:block}", { expect: { footnotes: 2 }, sample: true }))
   const image = (id: string, width = 400, height = 192, delay = 0) =>
     `<img id="image-${id}" data-stress-image="${id}" alt="image ${id}" src="${assets}/image.svg?w=${width}&h=${height}&delay=${delay}&id=${id}">`
   for (const paper of [[148, 210], [210, 297]]) for (const delta of [-2, -1, -.75, -.25, 0, .25, .75, 1, 2]) {

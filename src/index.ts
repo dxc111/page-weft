@@ -6,7 +6,7 @@ export type { PrintDocument, PrintTarget } from "./print-document.js"
 export type { PageNumbering, PageSection, PageLabel } from "./page-numbering.js"
 export { PageweftError, RenderAbortedError, RenderTimeoutError } from "./errors.js"
 export type { RenderErrorCode, RenderPhase } from "./errors.js"
-export type { PaginationReport, PaginationDiagnostics, PaginationPerformance, PaginationDecision, PageGeometry } from "./pagination-report.js"
+export type { PaginationReport, PaginationDiagnostics, PaginationPerformance, PaginationDecision, PageGeometry, PageLayout } from "./pagination-report.js"
 export type {
   PaginatedViewRequest,
   PaginatedViewSource,

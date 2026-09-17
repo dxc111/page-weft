@@ -102,7 +102,7 @@ const writeOutput = async (target: string, bytes: Uint8Array, force: boolean) =>
     return
   }
   await ensureWritable(target, force)
-  await writeFile(target, bytes)
+  await writeFile(target, bytes, { flag: force ? "w" : "wx" })
 }
 
 const loadFailurePolicy = async (
@@ -159,7 +159,7 @@ const render = async (options: Extract<CliOptions, { mode: "render" }>) => {
   })
   await writeOutput(outputPath, output.bytes, options.force)
   if (options.reportPath) {
-    await writeFile(options.reportPath, `${JSON.stringify(output.report, null, 2)}\n`)
+    await writeFile(options.reportPath, `${JSON.stringify(output.report, null, 2)}\n`, { flag: options.force ? "w" : "wx" })
   }
   process.stderr.write(`完成 · ${output.report.pageCount} 页 · ${output.bytes.byteLength} bytes\n`)
 }

@@ -60,6 +60,7 @@ export const replaceGridRows = (
   start: number,
   end: number
 ) => {
+  const sources = new Map<HTMLTableCellElement, HTMLTableCellElement>()
   table.querySelectorAll(":scope > tbody").forEach((body) => body.remove())
   const bodies = new Map<HTMLTableSectionElement, HTMLTableSectionElement>()
 
@@ -92,7 +93,26 @@ export const replaceGridRows = (
         clone.setAttribute("aria-hidden", "true")
       }
       rowClone.append(clone)
+      sources.set(clone, cell.source)
     }
     body.append(rowClone)
   }
+  return sources
+}
+
+export const inferredColumns = (table: HTMLTableElement) => {
+  if (table.querySelector(":scope > colgroup")) return null
+  const tableWidth = table.getBoundingClientRect().width
+  if (tableWidth <= 0) return null
+  const row = [...table.rows].find((candidate) => [...candidate.cells].every((cell) => cell.colSpan === 1)
+    && Math.abs([...candidate.cells].reduce((width, cell) => width + cell.getBoundingClientRect().width, 0) - tableWidth) <= 2)
+  if (!row) return null
+  const group = document.createElement("colgroup")
+  group.dataset.h2pInferred = ""
+  for (const cell of row.cells) {
+    const col = document.createElement("col")
+    col.style.width = `${(cell.getBoundingClientRect().width / tableWidth) * 100}%`
+    group.append(col)
+  }
+  return group
 }

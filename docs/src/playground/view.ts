@@ -1,6 +1,7 @@
-import { PaginatedView, PageweftError, type PaginatedViewRequest, type PaginationReport, type PaperFormat } from "../../../src/index.js"
+import { PaginatedView, PageweftError, type PaginationReport, type PaperFormat } from "../../../src/index.js"
 import { integrationCode } from "./code.js"
-import { playgroundExamples, type PlaygroundExample } from "./examples.js"
+import { renderScenario, type PlaygroundScenario } from "./scenario.js"
+import { playgroundExamples } from "./examples.js"
 import { playgroundTemplate } from "./template.js"
 import { bindTabs } from "./tabs.js"
 import { importWebpage } from "./url-source.js"
@@ -8,7 +9,7 @@ import "./playground.css"
 import "./workspace.css"
 import "./responsive.css"
 
-type PlaygroundDraft = { input: PaginatedViewRequest; prepareSource?: PlaygroundExample["prepareSource"]; example: string; url: string; urlMode: boolean; importedUrl: string }
+type PlaygroundDraft = { scenario: PlaygroundScenario; example: string; url: string; urlMode: boolean; importedUrl: string }
 
 export const createPlayground = (draft?: PlaygroundDraft) => {
   const element = document.createElement("main")
@@ -25,6 +26,7 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   const margin = find<HTMLInputElement>("[data-margin]")
   const landscape = find<HTMLInputElement>("[data-landscape]")
   const toc = find<HTMLInputElement>("[data-toc]")
+  const oversize = find<HTMLSelectElement>("[data-oversize]")
   const status = find("[data-status]")
   const cancel = find<HTMLButtonElement>("[data-cancel]")
   const target = find<HTMLSelectElement>("[data-target]")
@@ -79,12 +81,12 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   const listeners = new AbortController()
   const downloads = new Map<string, ReturnType<typeof setTimeout>>()
   let renderedInput = ""
-  let preset: PaginatedViewRequest = { source: "" }
-  let prepareSource: PlaygroundExample["prepareSource"]
+  let scenario: PlaygroundScenario = { request: { source: "" } }
 
-  const request = (): PaginatedViewRequest => ({
-    ...preset, source: html.value, css: css.value, format: format.value as PaperFormat,
-    marginMm: Number(margin.value), landscape: landscape.checked, toc: toc.checked ? preset.toc || true : false
+  const request = (): PlaygroundScenario["request"] => ({
+    ...scenario.request, source: html.value, css: css.value, format: format.value as PaperFormat,
+    marginMm: Number(margin.value), landscape: landscape.checked, toc: toc.checked ? scenario.request.toc || true : false,
+    oversizeMode: oversize.value as NonNullable<PlaygroundScenario['request']['oversizeMode']>
   })
   const updateDirty = () => {
     find("[data-paper-summary]").textContent = `${format.value}${landscape.checked ? " 横向" : ""} · ${margin.value} mm`
@@ -101,7 +103,8 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   }
   const updateCode = () => {
     const environment = target.value === "node" ? "node" : "browser"
-    code.value = integrationCode(request(), environment, prepareSource)
+    code.value = integrationCode({ ...scenario, request: request() }, environment)
+    find('[data-script-status]').textContent = scenario.options?.scripts?.enabled ? ' · 此示例已启用输入脚本' : ' · 输入脚本默认不执行'
     find("[data-code-note]").textContent = environment === "node"
       ? "安装 Pageweft 后保存为 render.mjs，运行 node render.mjs。需要本机 Chrome / Chromium。"
       : "安装 Pageweft 后放入支持 npm 导入的前端项目，并提供 #preview 容器。"
@@ -132,13 +135,8 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
     updateCode()
     try {
       view ??= new PaginatedView(find("[data-preview]"))
-      let source = input.source
-      if (prepareSource) {
-        const document = new DOMParser().parseFromString(String(source), 'text/html')
-        prepareSource(document)
-        source = document.documentElement
-      }
-      const result = await view.render({ ...input, source }, { signal: controller.signal, timeoutMs: 0 })
+      const nonce = document.querySelector<HTMLScriptElement>('script[nonce]')?.nonce
+      const result = await renderScenario(view, { ...scenario, request: input }, controller.signal, nonce)
       if (disposed || current !== revision) return
       completed = true
       renderedInput = JSON.stringify(input)
@@ -148,8 +146,9 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
       for (const node of [previewDocument.documentElement, previewDocument.body]) {
         node.style.setProperty("background", getComputedStyle(element).getPropertyValue("--pg-canvas").trim(), "important")
       }
-      paperWidth = result.report.diagnostics.pageGeometry.width * 96 / 25.4 + 64
-      paperHeight = result.report.diagnostics.pageGeometry.height * 96 / 25.4 + 64
+      const geometries = result.report.diagnostics.pageGeometry.pages ?? [result.report.diagnostics.pageGeometry]
+      paperWidth = Math.max(...geometries.map(page => page.width)) * 96 / 25.4 + 64
+      paperHeight = Math.max(...geometries.map(page => page.height)) * 96 / 25.4 + 64
       pageTops = result.pages.map((page) => page.getBoundingClientRect().top)
       currentPage.disabled = false
       currentPage.max = String(result.pageCount)
@@ -174,16 +173,20 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
       }
     }
   }
+  const loadScenario = (next: PlaygroundScenario) => {
+    scenario = next
+    const { request } = next
+    html.value = request.source
+    css.value = request.css ?? ""
+    format.value = request.format ?? "A4"
+    margin.value = String(request.marginMm ?? 14)
+    landscape.checked = request.landscape ?? false
+    toc.checked = Boolean(request.toc)
+    oversize.value = request.oversizeMode ?? 'scale'
+  }
   const restore = () => {
     const example = playgroundExamples.find(({ id }) => id === sample.value) ?? playgroundExamples[0]!
-    preset = example.request
-    prepareSource = example.prepareSource
-    html.value = example.request.source
-    css.value = example.request.css ?? ""
-    format.value = example.request.format ?? "A4"
-    margin.value = String(example.request.marginMm ?? 14)
-    landscape.checked = example.request.landscape ?? false
-    toc.checked = Boolean(example.request.toc)
+    loadScenario(example)
     importedUrl = ""
     updateUrl()
     find("[data-example-title]").textContent = example.title
@@ -195,22 +198,44 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
     updateLines()
     updateDirty()
   }
-  for (const example of playgroundExamples) {
-    sample.add(new Option(example.title, example.id))
-    const button = document.createElement("button")
-    button.type = "button"
-    button.dataset.preset = example.id
-    const title = document.createElement("strong")
-    title.textContent = example.title
-    const description = document.createElement("small")
-    description.textContent = example.summary
-    button.append(title, description)
-    find("[data-examples]").append(button)
+  for (const category of new Set(playgroundExamples.map(example => example.category))) {
+    const group = document.createElement('section')
+    const heading = document.createElement('h3')
+    heading.textContent = category
+    group.append(heading)
+    find('[data-examples]').append(group)
+    const choices = document.createElement('optgroup')
+    choices.label = category
+    sample.append(choices)
+    for (const example of playgroundExamples.filter(example => example.category === category)) {
+      choices.append(new Option(example.title, example.id))
+      const button = document.createElement("button")
+      button.type = "button"
+      button.dataset.preset = example.id
+      button.dataset.search = [example.title, example.summary, ...example.features].join(' ').toLowerCase()
+      button.title = example.features.join(' · ')
+      const title = document.createElement("strong")
+      title.textContent = example.title
+      const description = document.createElement("small")
+      description.textContent = example.summary
+      button.append(title, description)
+      group.append(button)
+    }
   }
   restore()
   const on = (node: EventTarget, event: string, listener: EventListener) =>
     node.addEventListener(event, listener, { signal: listeners.signal })
   bindTabs(element, listeners.signal)
+  on(find('[data-search]'), 'input', () => {
+    const words = find<HTMLInputElement>('[data-search]').value.trim().toLowerCase().split(/\s+/)
+    for (const button of element.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
+      button.hidden = !words.every(word => button.dataset.search!.includes(word))
+    }
+    for (const group of element.querySelectorAll<HTMLElement>('[data-examples] > section')) {
+      group.hidden = !group.querySelector('[data-preset]:not([hidden])')
+    }
+    find('[data-no-examples]').hidden = Boolean(element.querySelector('[data-preset]:not([hidden])'))
+  })
   on(element, "input", () => { updateCode(); updateLines(); updateDirty() })
   for (const [name, input] of [["html", html], ["css", css]] as const) {
     on(input, "scroll", () => { find(`[data-lines="${name}"]`).scrollTop = input.scrollTop })
@@ -272,8 +297,8 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
         if (disposed || controller.signal.aborted) return
         html.value = source.html
         css.value = source.css
-        preset = { source: source.html }
-        prepareSource = undefined
+        scenario = { request: { source: source.html } }
+        oversize.value = 'scale'
         toc.checked = false
         importedUrl = source.url
         updateUrl()
@@ -354,14 +379,7 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   if (draft) {
     sample.value = draft.example
     restore()
-    preset = draft.input
-    prepareSource = draft.prepareSource
-    html.value = String(draft.input.source)
-    css.value = draft.input.css ?? ""
-    format.value = draft.input.format ?? "A4"
-    margin.value = String(draft.input.marginMm ?? 14)
-    landscape.checked = draft.input.landscape ?? false
-    toc.checked = Boolean(draft.input.toc)
+    loadScenario(draft.scenario)
     find<HTMLInputElement>("[data-url]").value = draft.url
     importedUrl = draft.importedUrl
     updateUrl()
@@ -369,7 +387,7 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
     if (draft.urlMode) find<HTMLButtonElement>('[data-input-mode="url"]').click()
     updateCode(); updateLines(); updateDirty()
   }
-  return { element, run, draft: (): PlaygroundDraft => ({ input: request(), prepareSource, example: sample.value,
+  return { element, run, draft: (): PlaygroundDraft => ({ scenario: { ...scenario, request: request() }, example: sample.value,
     url: find<HTMLInputElement>("[data-url]").value, urlMode: !find("[data-url-form]").hidden, importedUrl }), destroy: () => {
     disposed = true
     revision++

@@ -1,4 +1,5 @@
 // TypeScript source; bundled for the browser runtime.
+import { DEFAULT_RENDER_TIMEOUT_MS } from "../../render-task.js"
 import type { RenderRequest } from "../../contract.js"
 import type { PaginationReport } from "../../pagination-report.js"
 export type { PaginationReport } from "../../pagination-report.js"
@@ -12,6 +13,7 @@ import {
 import { canPaginateTable, tablePaginationSteps } from "./table.js"
 import { canSplitText, textPaginationSteps } from "./text.js"
 import { keepTogether } from "./keep-together.js"
+import { canContinueLayoutChild, layoutPaginationSteps } from "./layout-fragment.js"
 import {
   completeLayout,
   cooperativeScheduler,
@@ -49,7 +51,7 @@ const canSplitContainer = (
 ): element is HTMLElement => {
   if (!(element instanceof HTMLElement)) return false
   if ((avoidBreak(style.breakInside) && !forcedInside) || atomicTags.has(element.tagName)) return false
-  if (["flex", "inline-flex", "grid", "inline-grid"].includes(style.display)) return false
+  if (["flex", "inline-flex", "grid", "inline-grid"].includes(style.display)) return canContinueLayoutChild(element)
   return hasBlockChildren(element, styleOf)
 }
 
@@ -73,6 +75,19 @@ const childTasks = (
   return tasks
 }
 
+function* waitForPage(source: LayoutElement, writer: PageWriter, path: ReadonlyArray<HTMLElement>, label?: string): LayoutIterator {
+  // A body block can wait behind many pages of note continuations; each page shares the normal budget.
+  while (writer.items > 0) {
+    writer.nextPage()
+    if (writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) return true
+    yield
+  }
+  if (!writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
+    writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path, label)
+  }
+  return true
+}
+
 const placeElement = (
   source: LayoutElement,
   writer: PageWriter,
@@ -88,7 +103,8 @@ const placeElement = (
     writer.commitPath(path)
     return
   }
-  writer.beginElement(forcedBreak(style.breakBefore) ? style.breakBefore : undefined, source)
+  if (style.inFlow) writer.beginElement(forcedBreak(style.breakBefore) ? style.breakBefore : undefined, source,
+    style.pageStart, snapshot.styleOf(source.parentElement!).pageUsed)
   keepTogether(source, path, writer, snapshot)
   const forcedInside = snapshot.hasForcedBreak(source)
   const splittable = canSplitContainer(source, style, snapshot.styleOf, forcedInside)
@@ -98,26 +114,14 @@ const placeElement = (
   }
 
   const clone = source.cloneNode(true) as LayoutElement
-  if (writer.tryPlace(source, clone, path)) {
+  if (!forcedInside && writer.tryPlace(source, clone, path)) {
     if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
     return
   }
 
   if (writer.hasBlockFootnote(source)) {
-    // New pages can already contain pending footnotes. Keep advancing until
-    // the block and the start of its note fit, or reach a genuinely empty page.
-    while (writer.items > 0) {
-      writer.nextPage()
-      if (writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
-        if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
-        return
-      }
-    }
-    if (!writer.tryPlace(source, source.cloneNode(true) as LayoutElement, path)) {
-      writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path, "footnote-policy block")
-    }
-    if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
-    return
+    return [{ source, iterator: waitForPage(source, writer, path, "footnote-policy block"),
+      breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
   }
 
   if (source instanceof HTMLTableElement && canPaginateTable(source)) {
@@ -129,7 +133,12 @@ const placeElement = (
   }
 
   const splitText = source instanceof HTMLElement && canSplitText(source)
-  if ((!splitText || avoidBreak(style.breakInside)) && !writer.hasLineFootnote(source) &&
+  if (source instanceof HTMLElement && !splittable && (!avoidBreak(style.breakInside) || forcedInside)) {
+    const plan = writer.layoutPlan(source)
+    if (plan) return [{ source, iterator: layoutPaginationSteps(plan, writer, path),
+      breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
+  }
+  if (!splittable && (!splitText || avoidBreak(style.breakInside)) && !writer.hasLineAttachment(source) &&
     writer.items > 0 && fitsAnEmptyPage(source, writer)) {
     writer.nextPage()
     const fresh = source.cloneNode(true) as LayoutElement
@@ -151,7 +160,10 @@ const placeElement = (
     }]
   }
 
-  if (writer.items > 0) writer.nextPage()
+  if (writer.annotations.hasAnchor(source)) {
+    return [{ source, iterator: waitForPage(source, writer, path),
+      breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
+  } else if (writer.items > 0) writer.nextPage()
   writer.forcePlace(source, source.cloneNode(true) as LayoutElement, path)
   if (forcedBreak(style.breakAfter)) writer.requestBreak(style.breakAfter)
 }
@@ -161,7 +173,7 @@ export const paginate = async (
   dependencies: PaginationDependencies = {}
 ): Promise<PaginationReport> => {
   const scheduler = dependencies.scheduler ?? cooperativeScheduler({ maxMilliseconds: 12, maxOperations: 128 })
-  const limits = { maxPages: 10_000, maxOperations: 1_000_000, maxLayoutMs: 30_000, ...dependencies.limits }
+  const limits = { maxPages: 10_000, maxOperations: 1_000_000, maxLayoutMs: DEFAULT_RENDER_TIMEOUT_MS, ...dependencies.limits }
   const metrics = createMetrics()
   const metadata = [
     document.querySelector("meta[charset]") ?? document.createElement("meta"),
@@ -178,7 +190,7 @@ export const paginate = async (
     const input = await extensionHost.transformInput({ html: request.html, css: request.css })
     return prepareLayoutSource(request, input, metrics, warnings, decisions, dependencies.prepareSource)
   })
-  const { source, output, snapshot, pageGeometry, footnotes, sourceHeight } = preparedState
+  const { source, output, snapshot, pageGeometry, pageRules, footnotes, annotations, sourceHeight } = preparedState
   await extensionHost.observe({ type: "prepared", sourceHeight, pageGeometry })
 
   const writer = new PageWriter({
@@ -189,14 +201,19 @@ export const paginate = async (
     metrics,
     needsVisualScan: snapshot.needsVisualScan,
     refOf: snapshot.refOf,
-    decorationOf: (element) => snapshot.styleOf(element).boxDecorationBreak,
+    styleOf: snapshot.styleOf,
     footnotes,
+    annotations,
+    pageRules,
+    source,
+    initialPageName: snapshot.styleOf(source).pageStart,
     limits
   })
   await measure(metrics, "layoutMs", async () => {
     const tasks: PaginationTask[] = [...source.children]
       .filter(isLayoutElement)
       .map((child) => ({ source: child, path: [] }))
+    tasks.push({ iterator: writer.continuationSteps() })
     const run = new LayoutRun<PaginationTask>(
       tasks,
       (task) => {
@@ -217,7 +234,6 @@ export const paginate = async (
     )
     await completeLayout(run, scheduler, metrics)
   })
-  writer.removeEmptyTail()
   source.remove()
   await writer.finalize()
   const pageLabels = resolvePageLabels(request)

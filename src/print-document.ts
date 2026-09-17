@@ -9,6 +9,8 @@ export type PrintDocument = Readonly<{
   pageCount: number
   widthMm: number
   heightMm: number
+  /** Physical sheet sizes in page order; omitted by older, uniform-size producers. */
+  pageSizes?: ReadonlyArray<Readonly<{ widthMm: number; heightMm: number }>>
   outline: ReadonlyArray<TocEntry>
   targets: ReadonlyArray<PrintTarget>
   pageLabels?: ReadonlyArray<PageLabel>

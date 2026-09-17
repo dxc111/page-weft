@@ -17,6 +17,7 @@
 .pg-paper-settings { position: absolute; top: 44px; right: 8px; width: 230px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; border: 1px solid #41535d; border-radius: 7px; background: #1d2c35; box-shadow: 0 8px 24px #0005; font-size: 11px; }
 .pg-paper-settings > label:first-child, .pg-paper-settings > label:nth-child(2) { grid-column: 1/-1; justify-content: space-between; }.pg-paper-settings button { grid-column: 1/-1; }
 .pg .pg-paper-settings select { color: var(--pg-ink); font-size: 12px; }
+.pg-paper-settings .pg-wide-setting { grid-column: 1/-1; justify-content: space-between; }
 .pg-number { display: flex; align-items: center; gap: 6px; }.pg .pg-number input { width: 56px; padding: 4px 6px; color: var(--pg-ink); }
 .pg .pg-check { min-height: 32px; gap: 6px; cursor: pointer; }.pg input[type="checkbox"] { accent-color: var(--pg-accent); width: 14px; height: 14px; margin: 0; cursor: pointer; }
 .pg-preview-panel { flex: 1; min-height: 0; overflow: hidden; background: var(--pg-canvas); }.pg-preview-scroll { height: 100%; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }

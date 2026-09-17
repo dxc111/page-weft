@@ -1,3 +1,4 @@
+import { DEFAULT_RENDER_TIMEOUT_MS } from "../../render-task.js"
 import type { RenderRequest } from "../../contract.js"
 import type { PageLabel } from "../../page-numbering.js"
 import { flattenToc, TocError, type TocEntry } from "../../toc.js"
@@ -46,7 +47,7 @@ export const paginate = async (
     throw new TocError("TOC_INVALID_INPUT", "maxPasses 必须是 1–20 的整数")
   }
   const startedAt = performance.now()
-  const maxLayoutMs = dependencies.limits?.maxLayoutMs ?? 30_000
+  const maxLayoutMs = dependencies.limits?.maxLayoutMs ?? DEFAULT_RENDER_TIMEOUT_MS
   const maxOperations = dependencies.limits?.maxOperations ?? 1_000_000
   const observerWarnings: string[] = []
   const host = createExtensionHost(dependencies.extensions, (extension, error) => {

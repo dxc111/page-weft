@@ -1,6 +1,12 @@
 # Desktop 接入与 DX 契约
 
-目标：同一份内容在宿主中完成分页预览，再直接打印该排版结果。Lattics 负责项目顺序、CSL、文末注释和编辑器内容转换；Pageweft 负责分页、页边距模板、目标位置和诊断。
+目标：同一份内容在宿主中完成分页预览，再直接打印该排版结果。宿主负责业务内容组织、编辑器节点和交互组件的静态转换；Pageweft 根据通用 HTML/CSS 负责分页、页边距模板、目标位置和诊断。
+
+## 职责划分
+
+- **Pageweft**：处理标准块流、Grid/Flex、表格、图片/SVG、分页约束和资源失败策略，不识别宿主的私有类名、节点类型或引用数据库。
+- **宿主 Adapter**：将专有多栏/表格/引用节点转为 HTML/CSS，完成图表快照、引用样式生成、外部样式内联、自定义协议注册及文件保存。
+- **测试归属**：SDK 回归使用自包含 HTML/CSS，通过公开接口验证通用行为；依赖具体产品代码、私有资源或资料库的端到端用例由宿主仓库维护。宿主升级时可以用候选 SDK 构建产物运行这些用例，SDK 测试不反向依赖宿主仓库。
 
 ## 浏览器入口
 
@@ -22,11 +28,11 @@ const result = await view.render({
     footer: '<span data-pageweft-page></span> / <span data-pageweft-pages></span>'
   },
   outline: true,
-  resourceMode: "error",
+  resourceMode: "warn",
   minScale: 0.65
 }, {
   baseUrl: new URL("./assets/", document.baseURI).href,
-  timeoutMs: 30_000
+  timeoutMs: 600_000
 })
 
 // 传给宿主的 IPC：这是普通可序列化数据，不含 iframe、回调或 Node 对象。
@@ -48,6 +54,16 @@ Electron 主进程示例（Electron 由宿主提供，不是 Pageweft 的依赖�
 pnpm exec esbuild src/pdf.ts --bundle --platform=node --format=esm --target=node20 --minify --outfile=dist/pageweft-pdf.esm.js
 ```
 
+本仓库提供 Lattics Desktop 静态产物的同批交付命令：
+
+```sh
+node scripts/desktop-delivery.mjs /path/to/lattics-desktop
+```
+
+该命令重新构建 Browser/PDF 产物，校正 sourcemap 文件名并保留许可，在 Desktop 既有 `package.json` 的 `pageweftDelivery` 中记录基准提交、源码是否含未提交修改、SDK 源码与构建配置及锁文件摘要、工具版本和最终文件 SHA-256。`dirty: true` 的交付不能仅用基准提交复现，须同时保留对应源码改动。构建期间源码变化会拒绝交付。
+
+该命令交付后读取目标文件并核对 SHA-256。Desktop 只消费已放入的静态文件，启动与构建不自动生成、复制产物，也不调用 `copy.js`；产物可由开发者手动生成、复制，或显式运行上述命令。手动交付时应同步核对来源与文件指纹，既有记录不会自动更新。记录证明磁盘上的交付批次，不代表运行中的进程已加载新产物。实际 Electron 验收使用独立临时 profile 和当前消费代码；无论宿主版本如何，都必须拒绝尺寸错配，不能通过修改 metadata 掩盖。
+
 ```ts
 import { BrowserWindow } from "electron"
 import { completePdf, type PrintDocument } from "pageweft/pdf"
@@ -61,10 +77,7 @@ async function printPreview(snapshot: PrintDocument): Promise<Uint8Array> {
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(snapshot.html)}`)
     await win.webContents.executeJavaScript(`(async () => {
       await document.fonts.ready;
-      await Promise.all([...document.images].map(image => image.decode()));
-      if ([...document.fonts].some(font => font.status === "error")) {
-        throw new Error("打印字体加载失败");
-      }
+      await Promise.allSettled([...document.images].map(image => image.decode()));
     })()`)
     const bytes = await win.webContents.printToPDF({
       preferCSSPageSize: true,
@@ -81,6 +94,12 @@ async function printPreview(snapshot: PrintDocument): Promise<Uint8Array> {
 
 `completePdf()` 不启动浏览器，验证实际 PDF 页数和纸张尺寸，再写入精确位置的书签与可选的 `pageLabels`。没有书签时也写入页标签。它不能通过页数判断所有像素是否一致；模板、字体与真实应用版本仍需集成验收。输入错误为 `INPUT_INVALID`，打印尺寸/页数不一致为 `RENDER_FAILED`，`phase` 为 `export`。
 
+第三个可选参数接受通用 PDF 元数据 `PdfMetadata`，含 `title`、`author`、`creator`、`producer`。例如 `completePdf(bytes, snapshot, { title: "Research", author: "Author" })` 在同一次解析和保存中写入元数据与书签，宿主无需再次加载 PDF。省略字段保留原值，空字符串清空对应字段。
+
+命名页可在同一文档混排纵向正文与横向附表。IPC 应原样保留 `printDocument.pageSizes`：数组按物理页排序，含每页 `widthMm/heightMm`。`completePdf()` 逐页校验 MediaBox，并按书签目标页的高度转换坐标。旧快照没有该数组时，继续使用顶层 `widthMm/heightMm` 作为统一尺寸。宿主不要另行设置统一 `pageSize` 覆盖 `preferCSSPageSize`。
+
+预览缩放应使用 `report.diagnostics.pageGeometry.pages` 中最大的宽度计算适配比例；顶层 `pageGeometry.width/height` 仅为默认纸张值。页脚模板按每页边距布局。具体 CSS 与语义见 [命名页面](../README.md#命名页面与混合纸张)；本次 SDK 回归不代表宿主的 Electron 打包版本已完成验收。
+
 ## 页眉页脚
 
 - `pageTemplate.header` / `footer` 是普通 HTML，位于 `@page` 预留的上下边距内；可放 Logo、文字和页码。
@@ -88,7 +107,7 @@ async function printPreview(snapshot: PrintDocument): Promise<Uint8Array> {
 - 通过 `numbering` 和 `sections` 配置罗马、中文、起始值和前缀，目录、页脚与 PDF 页标签共用结果。分节起点强制另起一页；书签仍用物理页定位。完整契约见 [分节编号](../README.md#封面前置页与正文编号)。
 - 省略上述两个选项保留原有物理编号和 `--pageweft-page-number-style` CSS 行为；这种旧用法只改变页脚显示，不适用于需要逻辑页标签的文档。
 - 封面使用 `pageTemplate.firstPage: { header: "", footer: "" }` 隐藏装饰；未提供的首页面字段继承普通模板。
-- 模板图片加载失败会报 `RESOURCE_FAILED`；超出预留边距会报 `CONTENT_OVERSIZE`。
+- 模板图片或字体加载失败遵循 `resourceMode`：默认 `warn` 记录警告并继续，`error` 报 `RESOURCE_FAILED`；超出预留边距会报 `CONTENT_OVERSIZE`。
 - 模板会移除脚本、事件属性和普通 HTML ID，并标记为装饰内容。SVG ID 及其片段/URL 引用会按页隔离；模板样式请使用 class/数据属性，不依赖 ID 选择器。内容高度固定在页边距中，不会自动挤压正文。
 - 启用 `pageTemplate` 后使用 DOM 模板打印，不再输出原生 `@page` margin-box 内容，因此不依赖 Chromium 131 的原生页边距能力。
 - 这是固定页眉页脚接口，不解释 Paged.js 的 `position: running()` / `content: element()`；接入时把已有页眉 HTML 放进模板即可。
@@ -125,6 +144,8 @@ outline: {
 
 `test/desktop-dx.acceptance.ts` 覆盖快照内容、分页约束、长单元格、模板、独立书签、失败保留旧预览，以及销毁预览后打印和 PDF 校验。`pnpm run test:browser` 包含这些检查；现有 Node/CLI、目录 PDF、包消费测试继续运行。
 
-Chrome 自动化通过与真实 Electron 应用验收是不同证据。接入 Lattics 后，还需用其打包版本验证自定义协议、字体、分析表、公式和真实长项目。
+Chrome 自动化通过与真实 Electron 应用验收是不同证据。每个宿主还需用自己的打包版本验证自定义协议、字体、交互组件转换和真实长文档。
 
 宿主已安装 Electron 时，还可执行 `"/path/to/Electron" scripts/electron-smoke.cjs`。脚本使用独立临时 profile，验证 Logo、实际罗马页码和同份快照的 PDF/书签，不启动宿主应用或读取其用户数据。已在 Electron 30.5.1 / Chromium 124.0.6367.243 上验证；该检查不要求 SDK 新增 Electron 依赖。
+
+脚本现包含同尺寸命名页及不同边距。使用 `--mixed-pages` 可检查混合纸张；2026-09-17 在 Electron 30.5.1 / Chromium 124 上复测，该通用脚本仍把第二张 A4 横向打印为 A5，SDK 正确拒绝尺寸错配。同日 Desktop 实际 `DesktopPaginator → printPageweftDocument` 文件打印链路的两页 A5/A4 横向用例通过，不能把这两条链路概括为单一版本结论。Chromium 152 的通用检查已通过；升级或更换打印链路后仍需验证页数、逐页尺寸及宿主实际文档。

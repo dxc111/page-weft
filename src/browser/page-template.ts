@@ -31,23 +31,31 @@ const scopeTemplateIds = (area: HTMLElement, prefix: string) => {
 
 /** Templates are ordinary HTML in the reserved page margins, shared by preview and print. */
 export const applyPageTemplate = async (request: RenderRequest, report: PaginationReport) => {
-  if (!request.pageTemplate && !request.sections?.some(section => section.pageTemplate)) return
-  const { width, height, margins, firstPageMargins } = report.diagnostics.pageGeometry
+  if (!request.pageTemplate && !request.sections?.some(section => section.pageTemplate)) return report
+  const { margins, firstPageMargins, pages } = report.diagnostics.pageGeometry
   const style = document.createElement("style")
   style.dataset.pageweftTemplate = ""
   const disableNative = ["top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
     "bottom-left-corner", "bottom-left", "bottom-center", "bottom-right", "bottom-right-corner",
     "left-top", "left-middle", "left-bottom", "right-top", "right-middle", "right-bottom"]
     .map((name) => `@${name} { content: none !important; }`).join("\n")
+  for (const rule of document.querySelector<HTMLStyleElement>("[data-pageweft-sheets]")?.sheet?.cssRules ?? []) {
+    if (!(rule instanceof CSSPageRule)) continue
+    rule.style.setProperty("margin", "0", "important")
+    // Native margin boxes must not duplicate the HTML templates on named sheets.
+    for (const child of rule.cssRules ?? []) {
+      if ("style" in child) (child as CSSRule & { style: CSSStyleDeclaration }).style.setProperty("content", "none", "important")
+    }
+  }
   style.textContent = `
 @page { margin: 0 !important; ${disableNative} }
 @page:first { margin: 0 !important; ${disableNative} }
 @page:left { margin: 0 !important; ${disableNative} }
 @page:right { margin: 0 !important; ${disableNative} }
 @page:blank { margin: 0 !important; ${disableNative} }
-.h2p-page { width:${width}mm !important; height:${height}mm !important;
-  padding:${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm !important; }
-${firstPageMargins ? `.h2p-page[data-page-number="1"] { padding:${firstPageMargins.top}mm ${firstPageMargins.right}mm ${firstPageMargins.bottom}mm ${firstPageMargins.left}mm !important; }` : ""}
+.h2p-page { background:var(--h2p-background, white) !important;
+  width:var(--h2p-width) !important; height:var(--h2p-height) !important;
+  padding:var(--h2p-margin-top) var(--h2p-margin-right) var(--h2p-margin-bottom) var(--h2p-margin-left) !important; }
 :where([data-pageweft-header], [data-pageweft-footer]) { position:absolute; box-sizing:border-box;
   display:flex; align-items:center; font-size:10pt; line-height:1.3; }
 :where([data-pageweft-page])::after { content:counter(pageweft-page, var(--pageweft-page-number-style, decimal)); }
@@ -62,7 +70,7 @@ ${firstPageMargins ? `.h2p-page[data-page-number="1"] { padding:${firstPageMargi
     const template = { ...request.pageTemplate,
       ...(number === 1 ? request.pageTemplate?.firstPage : {}),
       ...sectionTemplate, ...(label?.sectionPage === 1 ? sectionTemplate?.firstPage : {}) }
-    const margin = number === 1 ? firstPageMargins ?? margins : margins
+    const margin = pages?.[number - 1]?.margins ?? (number === 1 ? firstPageMargins ?? margins : margins)
     for (const position of ["header", "footer"] as const) {
       const html = template[position]
       if (!html) continue
@@ -100,12 +108,22 @@ ${firstPageMargins ? `.h2p-page[data-page-number="1"] { padding:${firstPageMargi
   images.forEach((image) => { image.loading = "eager" })
   const loaded = await Promise.allSettled(images.map((image) => image.decode()))
   await document.fonts.ready
+  const warnings: string[] = []
   if (loaded.some((result) => result.status === "rejected")) {
-    throw new PageweftError("RESOURCE_FAILED", "layout", "页眉或页脚图片加载失败")
+    warnings.push("页眉或页脚图片加载失败")
+  }
+  for (const font of document.fonts) {
+    const message = `字体资源加载失败：${font.family}`
+    if (font.status === "error" && !report.warnings.includes(message)) warnings.push(message)
+  }
+  if (request.resourceMode === "error" && warnings.length) {
+    throw new PageweftError("RESOURCE_FAILED", "layout", warnings.join("；"))
   }
   for (const area of areas) {
     if (area.scrollHeight > area.clientHeight + 1 || area.scrollWidth > area.clientWidth + 1) {
       throw new PageweftError("CONTENT_OVERSIZE", "layout", "页眉或页脚超出预留边距；请增加对应边距或缩小模板内容")
     }
   }
+  return warnings.length ? { ...report, warnings: [...report.warnings, ...warnings],
+    diagnostics: { ...report.diagnostics, warningCount: report.diagnostics.warningCount + warnings.length } } : report
 }

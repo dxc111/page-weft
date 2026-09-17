@@ -143,6 +143,24 @@ describe("CLI PDF interface", () => {
     }
   })
 
+  it("preserves a report created after the overwrite preflight", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "pageweft-cli-report-race-"))
+    const input = path.join(directory, "article.html")
+    const report = path.join(directory, "report.json")
+    const config = path.join(directory, "policy.mjs")
+    try {
+      await writeFile(input, "<!doctype html><h1>Export</h1>")
+      // Config loads after preflight, modelling another writer during rendering.
+      await writeFile(config, `import {writeFile} from 'node:fs/promises'; await writeFile(${JSON.stringify(report)}, 'another writer'); export const failurePolicy = () => ({action:'continue'});`)
+      const result = await runCli([input, "--output", path.join(directory, "article.pdf"),
+        "--report", report, "--scripts", "--config", config,
+        "--executable-path", await chromiumExecutable()], directory)
+      assert.notEqual(result.code, 0)
+      assert.match(result.stderr, /EEXIST/)
+      assert.equal(await readFile(report, "utf8"), "another writer")
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
   it("classifies empty stdin as input failure before launching Chromium", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "pageweft-empty-input-"))
     try {
