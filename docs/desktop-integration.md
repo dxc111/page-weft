@@ -54,6 +54,16 @@ Electron 主进程示例（Electron 由宿主提供，不是 Pageweft 的依赖�
 pnpm exec esbuild src/pdf.ts --bundle --platform=node --format=esm --target=node20 --minify --outfile=dist/pageweft-pdf.esm.js
 ```
 
+本仓库提供 Lattics Desktop 静态产物的同批交付命令：
+
+```sh
+node scripts/desktop-delivery.mjs /path/to/lattics-desktop
+```
+
+该命令重新构建 Browser/PDF 产物，校正 sourcemap 文件名并保留许可，在 Desktop 既有 `package.json` 的 `pageweftDelivery` 中记录基准提交、源码是否含未提交修改、SDK 源码与构建配置及锁文件摘要、工具版本和最终文件 SHA-256。`dirty: true` 的交付不能仅用基准提交复现，须同时保留对应源码改动。构建期间源码变化会拒绝交付。
+
+该命令交付后读取目标文件并核对 SHA-256。Desktop 只消费已放入的静态文件，启动与构建不自动生成、复制产物，也不调用 `copy.js`；产物可由开发者手动生成、复制，或显式运行上述命令。手动交付时应同步核对来源与文件指纹，既有记录不会自动更新。记录证明磁盘上的交付批次，不代表运行中的进程已加载新产物。实际 Electron 验收使用独立临时 profile 和当前消费代码；无论宿主版本如何，都必须拒绝尺寸错配，不能通过修改 metadata 掩盖。
+
 ```ts
 import { BrowserWindow } from "electron"
 import { completePdf, type PrintDocument } from "pageweft/pdf"
@@ -138,4 +148,4 @@ Chrome 自动化通过与真实 Electron 应用验收是不同证据。每个宿
 
 宿主已安装 Electron 时，还可执行 `"/path/to/Electron" scripts/electron-smoke.cjs`。脚本使用独立临时 profile，验证 Logo、实际罗马页码和同份快照的 PDF/书签，不启动宿主应用或读取其用户数据。已在 Electron 30.5.1 / Chromium 124.0.6367.243 上验证；该检查不要求 SDK 新增 Electron 依赖。
 
-脚本现包含同尺寸命名页及不同边距。使用 `--mixed-pages` 可检查混合纸张；Chromium 124 在此项未通过，SDK 会拒绝其错误尺寸 PDF。已验证混合纸张的内核为 Chromium 152；升级到其他版本仍需运行该检查。页数、逐页尺寸与宿主实际文档排版都通过后，才能开启宿主中的混合纸张导出。
+脚本现包含同尺寸命名页及不同边距。使用 `--mixed-pages` 可检查混合纸张；2026-09-17 在 Electron 30.5.1 / Chromium 124 上复测，该通用脚本仍把第二张 A4 横向打印为 A5，SDK 正确拒绝尺寸错配。同日 Desktop 实际 `DesktopPaginator → printPageweftDocument` 文件打印链路的两页 A5/A4 横向用例通过，不能把这两条链路概括为单一版本结论。Chromium 152 的通用检查已通过；升级或更换打印链路后仍需验证页数、逐页尺寸及宿主实际文档。
