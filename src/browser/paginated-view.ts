@@ -145,7 +145,7 @@ export class PaginatedView {
         // Yield in the host's task queue so iframe continuations cannot starve cancellation timers.
         await yieldToTask()
         task.check()
-      })))
+      }, execution.extensions)))
       current()
       const report: PaginationReport = {
         ...coreReport,

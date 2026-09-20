@@ -11,6 +11,7 @@ import {
   type PaginationExtension
 } from "./extensions.js"
 import { canPaginateTable, tablePaginationSteps } from "./table.js"
+import { customContentFlow, customFlowPaginationSteps } from "./cell-flow.js"
 import { canSplitText, textPaginationSteps } from "./text.js"
 import { keepTogether } from "./keep-together.js"
 import { canContinueLayoutChild, layoutPaginationSteps } from "./layout-fragment.js"
@@ -108,8 +109,9 @@ const placeElement = (
   keepTogether(source, path, writer, snapshot)
   const forcedInside = snapshot.hasForcedBreak(source)
   const splittable = canSplitContainer(source, style, snapshot.styleOf, forcedInside)
+  const flow = !forcedInside ? customContentFlow(source, writer) : undefined
 
-  if (splittable && (forcedInside || !fitsAnEmptyPage(source, writer))) {
+  if (!flow && splittable && (forcedInside || !fitsAnEmptyPage(source, writer))) {
     return childTasks(source, path, forcedBreak(style.breakAfter) ? style.breakAfter : undefined)
   }
 
@@ -123,6 +125,9 @@ const placeElement = (
     return [{ source, iterator: waitForPage(source, writer, path, "footnote-policy block"),
       breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
   }
+
+  if (flow) return [{ source, iterator: customFlowPaginationSteps(source, flow, writer, path),
+    breakAfter: forcedBreak(style.breakAfter) ? style.breakAfter : undefined }]
 
   if (source instanceof HTMLTableElement && canPaginateTable(source)) {
     return [{
@@ -206,6 +211,7 @@ export const paginate = async (
     annotations,
     pageRules,
     source,
+    extensions: extensionHost,
     initialPageName: snapshot.styleOf(source).pageStart,
     limits
   })

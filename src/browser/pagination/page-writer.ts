@@ -10,6 +10,7 @@ import type { PaginationMetrics } from "./metrics.js"
 import type { LayoutElement } from "./layout-element.js"
 import type { Snapshot } from "./source.js"
 import { PageweftError } from "../../errors.js"
+import type { ExtensionHost, FragmentContext } from "./extensions.js"
 
 import type { PageLayout, PaginationDecision } from "../../pagination-report.js"
 import type { PageRules } from "./page-rules.js"
@@ -30,6 +31,7 @@ type PageWriterOptions = Readonly<{
   pageRules: PageRules
   source: HTMLElement
   initialPageName: string
+  extensions: ExtensionHost
 }>
 
 type PathClone = { source: HTMLElement; clone: HTMLElement; parent: HTMLElement }
@@ -62,6 +64,7 @@ export class PageWriter {
   footnoteArea!: HTMLElement
   readonly pageRules: PageRules
   readonly source: HTMLElement
+  readonly extensions: ExtensionHost
   readonly pageLayouts: PageLayout[] = []
   pageName: string
   private readonly transformed = new Map<LayoutElement, () => void>()
@@ -82,6 +85,7 @@ export class PageWriter {
     this.annotations = options.annotations
     this.pageRules = options.pageRules
     this.source = options.source
+    this.extensions = options.extensions
     this.pageName = options.initialPageName
     this.serializedPages = []
     this.pages = []
@@ -389,6 +393,17 @@ export class PageWriter {
     finally { trial.dispose() }
   }
 
+  private fragmentContext(source: LayoutElement, fragment: LayoutElement, measure: () => void): FragmentContext {
+    return {
+      source, fragment, container: this.content, page: Number(this.page.dataset.pageNumber),
+      measure: () => {
+        measure()
+        this.metrics.geometryReads += 2
+        return { available: this.content.getBoundingClientRect(), bounds: fragment.getBoundingClientRect() }
+      }
+    }
+  }
+
   startTrial(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     clone.dataset.h2pSourceRef = this.refOf(source)
     let mounted = this.styleOf(source).transform === "none"
@@ -403,6 +418,10 @@ export class PageWriter {
     let dirty = true
     let layoutCompatible = true
     let widthScale = 1
+    const context = this.fragmentContext(source, clone, () => {
+      mounted.finalize()
+      footnoteStage!.sync(mounted.node)
+    })
     const sync = () => {
       if (!dirty) return
       this.syncAnnotationColumn()
@@ -421,6 +440,10 @@ export class PageWriter {
       mounted.finalize()
       if (footnoteStage) footnoteStage.sync(mounted.node)
       else footnoteStage = this.startFootnoteStage(mounted.node)
+      if (this.extensions.hasFragmentHooks) {
+        this.extensions.prepareFragment(context)
+        context.measure()
+      }
       dirty = false
     }
     return {
@@ -429,12 +452,13 @@ export class PageWriter {
         dirty = true
         change()
       },
-      fits: () => {
+      fits: (complete = true) => {
         // Other active trials can change the shared page's footnote reservation.
         dirty = true
         sync()
         return widthScale >= (this.request.minScale ?? 0) && footnoteStage!.allowsCommit() &&
-          this.fitsCurrent(source, mounted.node) && (this.annotationPage?.layout() ?? true)
+          this.fitsCurrent(source, mounted.node) && (this.annotationPage?.layout() ?? true) &&
+          (!complete || this.extensions.acceptFragment(context))
       },
       commit: () => {
         if (!active) return
@@ -477,12 +501,22 @@ export class PageWriter {
     target.append(clone)
     this.syncAnnotationColumn()
     this.resizeLayoutFragment(source, clone)
+    let footnoteStage = this.extensions.hasFragmentHooks ? this.startFootnoteStage(clone) : undefined
+    const context = this.fragmentContext(source, clone, () => footnoteStage?.sync(clone))
+    if (this.extensions.hasFragmentHooks) {
+      this.extensions.prepareFragment(context)
+      context.measure()
+    }
     if (this.request.oversizeMode === "scale") {
       const ratio = scaleInto(clone, target, this.content, this.metrics)
       if (ratio < (this.request.minScale ?? 0)) {
         throw new PageweftError("CONTENT_OVERSIZE", "layout", `${label} (${this.refOf(source)}) 需要缩放至 ${(ratio * 100).toFixed(1)}%，低于 minScale ${this.request.minScale}`)
       }
-      const footnoteStage = this.startFootnoteStage(clone)
+      footnoteStage ??= this.startFootnoteStage(clone)
+      if (this.extensions.hasFragmentHooks) context.measure()
+      if (!this.extensions.acceptFragment(context)) {
+        throw new PageweftError("CONTENT_OVERSIZE", "layout", `扩展拒绝超限片段 ${this.refOf(source)}`)
+      }
       this.requireAnnotationsFit()
       this.items += 1
       this.metrics.materializedFragments += 1
@@ -499,7 +533,10 @@ export class PageWriter {
       return
     }
 
-    const footnoteStage = this.startFootnoteStage(clone)
+    if (!this.extensions.acceptFragment(context)) {
+      throw new PageweftError("CONTENT_OVERSIZE", "layout", `扩展拒绝超限片段 ${this.refOf(source)}`)
+    }
+    footnoteStage ??= this.startFootnoteStage(clone)
     this.requireAnnotationsFit()
     this.items += 1
     this.metrics.materializedFragments += 1

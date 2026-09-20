@@ -1,6 +1,7 @@
 import { Either, Schema } from "effect"
 import { InputError, inputErrorFromParse } from "./contract.js"
 import type { FailurePolicy } from "./browser/failure-policy.js"
+import { isPaginationExtension, type PaginationExtension } from "./browser/pagination/extensions.js"
 
 const timeout = Schema.Number.pipe(Schema.int(), Schema.between(1, 2_147_483_647))
 const optional = <S extends Schema.Schema.Any>(schema: S) => Schema.optionalWith(schema, { exact: true })
@@ -26,7 +27,9 @@ const fields = {
   failurePolicy: optional(Schema.declare<FailurePolicy>((value): value is FailurePolicy => typeof value === "function")),
   failurePolicyTimeoutMs: optional(timeout)
 }
-const renderOptions = Schema.Struct(fields)
+const renderOptions = Schema.Struct({ ...fields,
+  extensions: optional(Schema.Array(Schema.declare<PaginationExtension>(isPaginationExtension)))
+})
 const headlessOptions = Schema.Struct({ ...fields,
   executablePath: optional(Schema.String), baseDirectory: optional(Schema.String),
   allowRemoteResources: optional(Schema.Boolean)

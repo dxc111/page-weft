@@ -239,7 +239,7 @@ function* splitRow(plan: LayoutPlan, start: number, writer: PageWriter, path: Re
       while (low <= high) {
         const middle = Math.floor((low + high) / 2)
         replace(index, middle)
-        const fits = trial.fits()
+        const fits = trial.fits(false)
         compatible = trial.layoutCompatible
         if (!compatible) break
         if (fits) { ends[index] = middle; low = middle + 1 }
