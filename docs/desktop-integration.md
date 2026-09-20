@@ -73,9 +73,9 @@ pnpm exec esbuild src/pdf.ts --bundle --platform=node --format=esm --target=node
 node scripts/desktop-delivery.mjs /path/to/lattics-desktop
 ```
 
-该命令重新构建 Browser/PDF 产物，校正 sourcemap 文件名并保留许可，在 Desktop 既有 `package.json` 的 `pageweftDelivery` 中记录基准提交、源码是否含未提交修改、SDK 源码与构建配置及锁文件摘要、工具版本和最终文件 SHA-256。`dirty: true` 的交付不能仅用基准提交复现，须同时保留对应源码改动。构建期间源码变化会拒绝交付。
+该命令重新构建 Browser/PDF 产物，校正 sourcemap 文件名并保留许可。为避免同步 SDK 时产生与依赖配置无关的差异，交付命令不向 Desktop 的 `package.json` 写入交付元数据。构建期间源码变化会拒绝交付。
 
-该命令交付后读取目标文件并核对 SHA-256。Desktop 只消费已放入的静态文件，启动与构建不自动生成、复制产物，也不调用 `copy.js`；产物可由开发者手动生成、复制，或显式运行上述命令。手动交付时应同步核对来源与文件指纹，既有记录不会自动更新。记录证明磁盘上的交付批次，不代表运行中的进程已加载新产物。实际 Electron 验收使用独立临时 profile 和当前消费代码；无论宿主版本如何，都必须拒绝尺寸错配，不能通过修改 metadata 掩盖。
+该命令交付后读取目标文件并核对 SHA-256。Desktop 只消费已放入的静态文件，启动与构建不自动生成、复制产物，也不调用 `copy.js`；产物可由开发者手动生成、复制，或显式运行上述命令。手动交付时应同步核对来源与文件指纹。磁盘文件验证不代表运行中的进程已加载新产物。实际 Electron 验收使用独立临时 profile 和当前消费代码；无论宿主版本如何，都必须拒绝尺寸错配。
 
 ```ts
 import { BrowserWindow } from "electron"
