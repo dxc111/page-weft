@@ -47,7 +47,7 @@ Stable Snapshot 接收端检查 HTML 和完整失败记录。ADR 明确限定为
 
 ### 6. Desktop 同批交付
 
-`scripts/desktop-delivery.mjs` 同批构建并交付 Browser、PDF、sourcemap 与许可文件，在 Desktop 既有 `package.json` 记录源码基准、未提交状态、输入摘要和最终文件指纹。按用户最终要求，Desktop 的开发、构建流程只消费已有静态产物，不再调用旧 `copy.js`。生成与复制由开发者手动完成或显式运行交付命令；该命令写入后核对目标文件指纹。预览缩放按最宽物理页计算，公共快照类型保留逐页尺寸。
+`scripts/desktop-delivery.mjs` 同批构建并交付 Browser、PDF、sourcemap 与许可文件，核对目标文件指纹，不向 Desktop 的 `package.json` 写入交付元数据。Desktop 的开发、构建流程只消费已有静态产物，不再调用旧 `copy.js`。生成与复制由开发者手动完成或显式运行交付命令。预览缩放按最宽物理页计算，公共快照类型保留逐页尺寸。
 
 真实 Electron 验收使用独立 profile、当前 `DesktopPaginator` 与实际主进程打印函数。销毁预览后经序列化传递冻结快照，检查本地协议图片、资源警告、物理纸型、书签、逻辑页标签和文档信息。该测试不等于完整应用窗口或发布验收，当前运行中的 宿主应用 不会自动加载磁盘交付产物。
 
