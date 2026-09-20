@@ -73,7 +73,8 @@ export const paginate = async (
     const report = await paginateOnce({ ...request, html, css }, {
       ...dependencies,
       limits: { ...dependencies.limits, maxLayoutMs: maxLayoutMs - (performance.now() - startedAt), maxOperations: maxOperations - operations },
-      extensions: [{ id: "toc-observer", apiVersion: 1, observe: (event) =>
+      extensions: [{ id: "toc-observer", apiVersion: 1,
+        ...(host.hasFragmentHooks ? { prepareFragment: host.prepareFragment, acceptFragment: host.acceptFragment } : {}), observe: (event) =>
         event.type === "completed" ? Promise.resolve() : host.observe(event) }],
       prepareSource: (source, resolvedCss) => {
         dependencies.prepareSource?.(source, resolvedCss)

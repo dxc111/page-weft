@@ -4,6 +4,44 @@ import { cloneTableFragment } from "./table-fragment.js"
 import { isLayoutElement, type LayoutElement } from "./layout-element.js"
 import { forcedBreak } from "./source.js"
 import type { PageWriter } from "./page-writer.js"
+import type { ContentFlow } from "./extensions.js"
+
+export const customContentFlow = (source: LayoutElement, writer: PageWriter): ContentFlow | undefined =>
+  writer.extensions.hasContentFlowHooks ? writer.extensions.createContentFlow({
+    source, get available() { return writer.pageContent.getBoundingClientRect() },
+    createFlow(element) {
+      const flow = contentFlow(element, writer)
+      return { length: flow.map.boundaries.length - 1,
+        slice: (start, end) => flow.slice(flow.map.boundaries[start]!, flow.map.boundaries[end]!) }
+    }
+  }) : undefined
+
+/** A claimed flow shares the normal writer's reservations, rollback, and oversize policy. */
+export function* customFlowPaginationSteps(
+  source: LayoutElement, flow: ContentFlow, writer: PageWriter, path: ReadonlyArray<HTMLElement>
+): Generator<void, boolean, void> {
+  let start = 0
+  while (start < flow.length) {
+    let low = start + 1, high = flow.length, end = start
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2)
+      if (writer.canFit(source, flow.slice(start, middle), path)) { end = middle; low = middle + 1 }
+      else high = middle - 1
+      yield
+    }
+    if (end === start) {
+      if (writer.items > 0) { writer.nextPage(); yield; continue }
+      writer.forcePlace(source, flow.slice(start, flow.length), path)
+      return true
+    }
+    const piece = flow.slice(start, end)
+    if (!writer.tryPlace(source, piece, path)) writer.forcePlace(source, piece, path)
+    start = end
+    if (start < flow.length) writer.nextPage()
+    yield
+  }
+  return true
+}
 
 /** Columns and table cells share text slices with atomic objects and table rows. */
 export const contentFlow = (element: LayoutElement, writer: PageWriter) => {
@@ -25,20 +63,26 @@ export const contentFlow = (element: LayoutElement, writer: PageWriter) => {
   while ((text = clonedText.nextNode())) originals.set(text, originalText.nextNode() as Text)
   const originalElements = atomicRoot ? [element, ...element.querySelectorAll("*")] : [...element.querySelectorAll("*")]
   const originalsByElement = new Map<Element, Element>([[source, element]])
-  const objects: Array<(placeholder: HTMLElement) => Element> = []
+  const objects: Array<(placeholder: HTMLElement, start: number, end: number) => Element> = []
+  const placeholders: HTMLElement[] = []
   for (const [index, node] of [...source.querySelectorAll("*")].entries()) {
     if (!source.contains(node)) continue
     const original = originalElements[index]!, style = styleOf(original)
     originalsByElement.set(node, original)
+    const custom = isLayoutElement(original) ? customContentFlow(original, writer) : undefined
     const atomic = node.matches("img, svg, canvas, video, iframe") ||
       (!node.childNodes.length && !["inline", "contents", "none"].includes(style.display)) ||
       ["avoid", "avoid-page"].includes(style.breakInside) ||
       ["flex", "inline-flex", "grid", "inline-grid"].includes(style.display)
-    if (!atomic && !(node instanceof HTMLTableElement)) continue
+    if (!custom && !atomic && !(node instanceof HTMLTableElement)) continue
     const placeholder = document.createElement("span")
+    placeholders.push(placeholder)
     placeholder.dataset.h2pCellObject = String(objects.length)
     const grid = !atomic && node instanceof HTMLTableElement ? buildTableGrid(node) : undefined
-    if (node instanceof HTMLTableElement && grid?.rows.length) {
+    if (custom) {
+      placeholder.textContent = "\uFFFC".repeat(custom.length)
+      objects.push((_, start, end) => custom.slice(start, end))
+    } else if (node instanceof HTMLTableElement && grid?.rows.length) {
       const columns = inferredColumns(original as HTMLTableElement)
       if (columns) node.prepend(columns)
       if (node.caption && original.isConnected) node.caption.style.captionSide = getComputedStyle((original as HTMLTableElement).caption!).captionSide
@@ -122,7 +166,10 @@ export const contentFlow = (element: LayoutElement, writer: PageWriter) => {
       const piece = fragment(source, map, start, end)
       if (start === end && map.total > 0) piece.removeAttribute("id")
       piece.querySelectorAll<HTMLElement>("[data-h2p-cell-object]").forEach((placeholder) => {
-        placeholder.replaceWith(objects[Number(placeholder.dataset.h2pCellObject)]!(placeholder))
+        const index = Number(placeholder.dataset.h2pCellObject)
+        const range = ranges.get(placeholders[index]!)!
+        placeholder.replaceWith(objects[index]!(placeholder, Math.max(0, start - range.start),
+          Math.min(range.end, end) - range.start))
       })
       return atomicRoot ? piece.firstElementChild as LayoutElement ?? piece : piece
     }

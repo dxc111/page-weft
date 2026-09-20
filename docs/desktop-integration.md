@@ -42,6 +42,19 @@ view.destroy() // printDocument 仍然有效
 
 渲染失败时捕获 `PageweftError.code`；上一份成功预览继续保留。不要在失败后自动保存上一份结果来代替用户刚请求的版本。
 
+## 候选片段扩展
+
+宿主的缩放、布局关系等规则通过浏览器 `RenderOptions.extensions` 注入，不能写入 SDK 默认表格或 Grid 策略。扩展沿用 `PaginationExtension`（`id`、`apiVersion: 1`），并可提供两个同步钩子：
+
+- `prepareFragment(context)`：候选已挂载、正文区域和脚注已预留后调用。只修改 `context.fragment`；修改尺寸后调用 `context.measure()`，刷新变换占位和脚注预留，返回同一页坐标系中的 `available`、`bounds`。
+- `acceptFragment(context)`：完整候选通过内置几何检查后返回 boolean。`false` 使试排回滚，继续尝试拆分或下一页；空页兜底仍被拒绝时抛出 `CONTENT_OVERSIZE`。并排布局内部搜索中间片段不调用此钩子。
+
+两个钩子也参与空页超限兜底；`acceptFragment` 在兜底缩放后执行。目录迭代会重新调用它们。准备钩子可能对同一候选多次执行，必须幂等，不修改 `source`、`container` 或已提交内容，不依赖调用次数；验收钩子只读。钩子抛错终止本次渲染，不会像事件观察器一样忽略失败。异步返回值或错误的返回类型报 `POLICY_FAILED`。
+
+宿主也可通过同步 `createContentFlow({ source, available, createFlow })` 为独立块或并排内容中的对象提供有序分段：返回 `{ length, slice(start, end) }`，索引为半开区间，`slice` 只返回副本；返回 `undefined` 沿用 SDK 默认处理。第一个接管对象的扩展生效，接管的容器不会再被自动展开成子节点任务。独立块先尝试整体放置，再通过现有试排、脚注预留和超限策略放置分段；内部显式分页继续走默认路径。`createFlow(descendant)` 复用文本、图片等现有分段能力；`available` 是当前页正文区域。公开工具 `createTableContentFlow(table, createFlow, splitRow)` 复用表格合并关系、重复表头和标题重建，默认仍按整行分段。哪些行允许拆分、字号和缩放下限由宿主指定；SDK 不识别产品节点或主动改变默认表格策略。
+
+这是同源浏览器内的受信任宿主代码，不是沙箱中的插件。回调不会进入 Stable Snapshot、打印快照或 IPC，Node/Headless 选项不接受它们。没有片段钩子时保持原有分页路径。宿主必须验证自己实现的最终效果，SDK 不内置产品的比例阈值、私有节点或并排起排规则。
+
 ## 宿主打印
 
 `printDocument.html` 已完成分页，移除了预览背景、间距、导航及脚本。直接交给宿主打印窗口，**不要再次调用 `renderPdf()` 或 `view.render()`**。`renderPdf()` 仍用于独立 Node/CLI 作业。

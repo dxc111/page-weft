@@ -34,6 +34,17 @@ it("validates run controls and rejects duplicate legacy options", () => {
   assert.equal(parseRenderOptions({ signal }).signal, signal)
 })
 
+it("accepts browser fragment extensions without serializing callbacks into headless options", () => {
+  const extension = { id: "layout-policy", apiVersion: 1 as const,
+    prepareFragment: () => undefined, acceptFragment: () => true }
+  assert.equal(parseRenderOptions({ extensions: [extension] }).extensions?.[0], extension)
+  assert.throws(() => parseHeadlessOptions({ extensions: [extension] }), InputError)
+  for (const invalid of [{ ...extension, id: " " }, { ...extension, apiVersion: 2 },
+    { ...extension, prepareFragment: true }, { ...extension, acceptFragment: null }]) {
+    assert.throws(() => parseRenderOptions({ extensions: [invalid] }), InputError)
+  }
+})
+
 it("rejects malformed runtime reports rather than returning successful empty output", () => {
   for (const report of [null, {}, { pageCount: 1, warnings: [], diagnostics: {} }]) {
     assert.throws(() => parsePaginationReport(report), (error) =>
