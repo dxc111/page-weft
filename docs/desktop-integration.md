@@ -153,6 +153,10 @@ outline: {
 - `break-before/after: avoid/avoid-page` 在可容纳整组时保持相邻块同页；强制分页优先。整组超页时记录 `BREAK_AVOID_RELAXED`，允许正常分页。
 - `--pageweft-footnote-continuation` 可覆盖脚注续页提示，例如 `"(continued) "`。
 
+## 宿主专有元素
+
+宿主应用 块级公式在宿主 `getHTMLStr` 的 PDF HTML 转换阶段生成普通行片段，再经 `DesktopPaginator` 交给 SDK。公式结构识别、MathML 处理、编号保留和安全切点校验均属于宿主，相关实现与回归测试在 宿主应用 仓库维护。Pageweft 仅根据片段尺寸和 `break-inside` 等标准 CSS 完成分页及冻结快照打印，不识别 宿主应用 / KaTeX 结构，也不依赖 KaTeX。
+
 ## 验收入口
 
 `test/desktop-dx.acceptance.ts` 覆盖快照内容、分页约束、长单元格、模板、独立书签、失败保留旧预览，以及销毁预览后打印和 PDF 校验。`pnpm run test:browser` 包含这些检查；现有 Node/CLI、目录 PDF、包消费测试继续运行。
