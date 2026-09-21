@@ -2,12 +2,27 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { before, after, describe, it } from "node:test"
 import puppeteer, { type Browser } from "puppeteer-core"
+import { build } from "esbuild"
 import { chromiumExecutable } from "./support/chromium.js"
 
 describe("rich table cells and image readiness", () => {
   let browser: Browser
   before(async () => { browser = await puppeteer.launch({ executablePath: await chromiumExecutable(), headless: true }) })
   after(async () => { await browser?.close() })
+
+  it("copies only selected body rows and preserves span and section boundaries", async () => {
+    const bundle = await build({ entryPoints: ["test/support/table-fragment-check.ts"], bundle: true, write: false, format: "esm" })
+    const page = await browser.newPage()
+    try {
+      const result = await page.evaluate(async code => {
+        const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }))
+        try { return (await import(url)).checkTableFragments() }
+        finally { URL.revokeObjectURL(url) }
+      }, bundle.outputFiles[0]!.text)
+      assert.equal(result.slices, 15)
+      assert.equal(result.copiedRows, 2)
+    } finally { await page.close() }
+  })
 
   it("packs width-scaled table rows using each page's available height", async () => {
     const page = await browser.newPage()

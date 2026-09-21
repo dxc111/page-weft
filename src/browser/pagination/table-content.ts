@@ -10,7 +10,7 @@ export const createTableContentFlow = (
   splitRow: (row: HTMLTableRowElement) => boolean = () => false
 ): ContentFlow => {
   const grid = buildTableGrid(table)
-  const flows = new Map<HTMLTableCellElement, ContentFlow>()
+  const flows = new Map<HTMLTableCellElement, { flow: ContentFlow; start: number }>()
   const starts: number[] = []
   let length = 0
   for (const { source: row } of grid.rows) {
@@ -18,7 +18,7 @@ export const createTableContentFlow = (
     let size = 1
     if (splitRow(row)) for (const cell of row.cells) {
       const flow = createFlow(cell)
-      flows.set(cell, flow)
+      flows.set(cell, { flow, start: length })
       size = Math.max(size, flow.length)
     }
     length += size
@@ -36,15 +36,15 @@ export const createTableContentFlow = (
       const shell = cloneTableFragment(table, start === 0, end === length)
       const sources = replaceGridRows(shell, grid, from, to)
       for (const [cell, source] of sources) {
-        const flow = flows.get(source)
-        if (!flow || cell.hasAttribute("data-h2p-span-continuation")) continue
-        const row = grid.cells.find(entry => entry.source === source)!.rowStart
-        const left = Math.min(flow.length, Math.max(0, start - starts[row]!))
-        const right = Math.min(flow.length, end - starts[row]!)
+        const entry = flows.get(source)
+        if (!entry || cell.hasAttribute("data-h2p-span-continuation")) continue
+        const { flow, start: offset } = entry
+        const left = Math.min(flow.length, Math.max(0, start - offset))
+        const right = Math.min(flow.length, end - offset)
         const piece = flow.slice(left, right) as HTMLTableCellElement
         if (cell.hasAttribute("rowspan")) piece.setAttribute("rowspan", cell.getAttribute("rowspan")!)
         else piece.removeAttribute("rowspan")
-        if (start > starts[row]!) piece.removeAttribute("id")
+        if (start > offset) piece.removeAttribute("id")
         cell.replaceWith(piece)
       }
       return shell

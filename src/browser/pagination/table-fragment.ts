@@ -16,10 +16,16 @@ const markFragment = (shell: HTMLTableElement, first: boolean) => {
 
 /** Nested rows retain source child order: author sibling selectors can depend on it. */
 export const cloneTableFragment = (table: HTMLTableElement, first: boolean, last: boolean) => {
-  const shell = table.cloneNode(true) as HTMLTableElement
+  const shell = table.cloneNode(false) as HTMLTableElement
+  // Body rows are materialized from the grid; copying them here only to discard
+  // them makes every small slice allocate the entire source table.
+  for (const child of table.childNodes) {
+    if (child.nodeName === "TBODY") continue
+    if (child === table.caption && !keepsCaption(table.caption!, first, last)) continue
+    if (child === table.tFoot && !last) continue
+    shell.append(child.cloneNode(true))
+  }
   markFragment(shell, first)
-  if (table.caption && !keepsCaption(table.caption, first, last)) shell.caption?.remove()
-  if (!last) shell.tFoot?.remove()
   return shell
 }
 
