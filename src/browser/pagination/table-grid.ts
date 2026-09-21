@@ -1,6 +1,8 @@
 export type GridRow = Readonly<{
   source: HTMLTableRowElement
   body: HTMLTableSectionElement
+  bodyStart: number
+  cells: ReadonlyArray<GridCell>
 }>
 
 type GridCell = Readonly<{
@@ -13,18 +15,21 @@ type GridCell = Readonly<{
 export type TableGrid = Readonly<{
   rows: ReadonlyArray<GridRow>
   cells: ReadonlyArray<GridCell>
+  spanning: ReadonlyArray<GridCell>
 }>
 
 export const buildTableGrid = (table: HTMLTableElement): TableGrid => {
   const rows: GridRow[] = []
   const cells: GridCell[] = []
+  const spanning: GridCell[] = []
 
   for (const body of table.tBodies) {
     const bodyRows = [...body.rows]
     const rowOffset = rows.length
     const occupiedUntil: number[] = []
     bodyRows.forEach((row, localRow) => {
-      rows.push({ source: row, body })
+      const rowCells: GridCell[] = []
+      rows.push({ source: row, body, bodyStart: rowOffset, cells: rowCells })
       let column = 0
       for (const cell of row.cells) {
         while ((occupiedUntil[column] ?? 0) > localRow) column += 1
@@ -33,12 +38,15 @@ export const buildTableGrid = (table: HTMLTableElement): TableGrid => {
           : Math.max(1, cell.rowSpan)
         const colSpan = Math.max(1, cell.colSpan)
         const rowEnd = Math.min(bodyRows.length, localRow + rowSpan)
-        cells.push({
+        const entry: GridCell = {
           source: cell,
           rowStart: rowOffset + localRow,
           rowEnd: rowOffset + rowEnd,
           column
-        })
+        }
+        cells.push(entry)
+        rowCells.push(entry)
+        if (entry.rowEnd > entry.rowStart + 1) spanning.push(entry)
         for (let offset = 0; offset < colSpan; offset += 1) {
           occupiedUntil[column + offset] = rowEnd
         }
@@ -46,12 +54,7 @@ export const buildTableGrid = (table: HTMLTableElement): TableGrid => {
       }
     })
   }
-  return { rows, cells }
-}
-
-const stripIds = (root: HTMLElement) => {
-  root.removeAttribute("id")
-  root.querySelectorAll("[id]").forEach((node) => node.removeAttribute("id"))
+  return { rows, cells, spanning }
 }
 
 export const replaceGridRows = (
@@ -63,32 +66,30 @@ export const replaceGridRows = (
   const sources = new Map<HTMLTableCellElement, HTMLTableCellElement>()
   table.querySelectorAll(":scope > tbody").forEach((body) => body.remove())
   const bodies = new Map<HTMLTableSectionElement, HTMLTableSectionElement>()
+  const continuedCells = grid.spanning.filter(cell => cell.rowStart < start && cell.rowEnd > start)
 
   for (let rowIndex = start; rowIndex < end; rowIndex += 1) {
     const row = grid.rows[rowIndex]!
     let body = bodies.get(row.body)
     if (!body) {
       body = row.body.cloneNode(false) as HTMLTableSectionElement
-      const bodyStart = grid.rows.findIndex((candidate) => candidate.body === row.body)
-      if (start > bodyStart) body.removeAttribute("id")
+      if (start > row.bodyStart) body.removeAttribute("id")
       table.append(body)
       bodies.set(row.body, body)
     }
 
     const rowClone = row.source.cloneNode(false) as HTMLTableRowElement
-    const cells = grid.cells
-      .filter((cell) => cell.rowStart === rowIndex
-        || (rowIndex === start && cell.rowStart < start && cell.rowEnd > start))
-      .sort((left, right) => left.column - right.column)
+    const cells = rowIndex === start && continuedCells.length
+      ? [...row.cells, ...continuedCells].sort((left, right) => left.column - right.column)
+      : row.cells
     for (const cell of cells) {
-      const clone = cell.source.cloneNode(true) as HTMLTableCellElement
       const continued = cell.rowStart < start
+      const clone = cell.source.cloneNode(!continued) as HTMLTableCellElement
       const span = Math.min(cell.rowEnd, end) - Math.max(cell.rowStart, start)
       if (span > 1) clone.rowSpan = span
       else clone.removeAttribute("rowspan")
       if (continued) {
-        stripIds(clone)
-        clone.replaceChildren()
+        clone.removeAttribute("id")
         clone.dataset.h2pSpanContinuation = ""
         clone.setAttribute("aria-hidden", "true")
       }
