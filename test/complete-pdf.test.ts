@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { it } from "node:test"
-import { PDFDocument, PDFName } from "pdf-lib"
+import { PDFDocument, PDFName, PDFDict, PDFRawStream, decodePDFRawStream } from "pdf-lib"
 import { completePdf, InputError, PageweftError } from "../src/node.js"
 
 it("validates serialized print metadata and rejects PDF mismatches before returning output", async () => {
@@ -56,4 +56,46 @@ it("writes document information together with bookmarks and page labels", async 
   assert.equal(plain.getTitle(), "Plain")
   assert.equal(plain.getProducer(), pdf.getProducer())
   await assert.rejects(completePdf(bytes, document, { title: 123 } as never), InputError)
+})
+
+it("isolates pattern content while retaining group transforms and leaving unsupported groups intact", async () => {
+  const name = PDFName.of
+  const document = { pageCount: 1, widthMm: 148, heightMm: 210, outline: [], targets: [] }
+  for (const mode of ["isolated", "tagged", "knockout", "nonisolated", "no-pattern"] as const) {
+    const pdf = await PDFDocument.create()
+    const page = pdf.addPage([148 * 72 / 25.4, 210 * 72 / 25.4])
+    const pattern = pdf.context.register(pdf.context.stream("0 0 4 4 re f\n", {
+      Type: "Pattern", PatternType: 1, PaintType: 1, TilingType: 1,
+      BBox: [0, 0, 4, 4], XStep: 4, YStep: 4, Resources: {}
+    }))
+    const operators = "/Pattern cs /Tile scn 0 0 40 40 re f\n"
+    const form = pdf.context.flateStream(operators, {
+      Type: "XObject", Subtype: "Form", BBox: [0, 0, 40, 40], Matrix: [2, 0, 0, 2, 10, 20],
+      Group: { S: "Transparency", I: mode !== "nonisolated", K: mode === "knockout", CS: "Blend" },
+      Resources: { Pattern: mode === "no-pattern" ? {} : { Tile: pattern }, ColorSpace: { Blend: "DeviceRGB" } },
+      ...(mode === "tagged" ? { StructParents: 0 } : {})
+    })
+    const ref = pdf.context.register(form)
+    page.node.set(name("Resources"), pdf.context.obj({ XObject: { Group: ref } }))
+    page.node.set(name("Contents"), pdf.context.register(pdf.context.stream("/Group Do\n")))
+    const bytes = await pdf.save()
+    const completed = await completePdf(bytes, document)
+    if (mode !== "isolated") { assert.equal(completed, bytes, mode); continue }
+    const result = await PDFDocument.load(completed)
+    const wrapper = result.context.lookup(ref)
+    assert.ok(wrapper instanceof PDFRawStream)
+    for (const key of ["Group", "Matrix", "BBox"]) {
+      assert.equal(wrapper.dict.get(name(key))?.toString(), form.dict.get(name(key))?.toString(), key)
+    }
+    const resources = wrapper.dict.lookup(name("Resources"), PDFDict)
+    assert.equal(resources.lookup(name("ColorSpace"), PDFDict).get(name("Blend")), name("DeviceRGB"))
+    assert.equal(wrapper.getContentsString(), "/Content Do\n")
+    const content = resources.lookup(name("XObject"), PDFDict).lookup(name("Content"))
+    assert.ok(content instanceof PDFRawStream)
+    assert.equal(content.dict.has(name("Group")), false)
+    assert.equal(content.dict.has(name("Matrix")), false)
+    assert.equal(new TextDecoder().decode(decodePDFRawStream(content).decode()), operators)
+    assert.equal(content.dict.lookup(name("Resources"), PDFDict).lookup(name("Pattern"), PDFDict).get(name("Tile"))?.toString(), pattern.toString())
+    assert.equal(await completePdf(completed, document), completed, "Normalization must be idempotent")
+  }
 })
