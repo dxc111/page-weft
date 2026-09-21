@@ -1,5 +1,5 @@
 import { Either, Schema } from "effect"
-import { PDFDocument, PDFHexString, PDFName, PDFNumber, type PDFDict, type PDFRef } from "pdf-lib"
+import { PDFDocument, PDFHexString, PDFName, PDFNumber, PDFDict, PDFRawStream, PDFBool, type PDFRef } from "pdf-lib"
 import { InputError, inputErrorFromParse } from "../contract.js"
 import { PageweftError, restoreRenderError } from "../errors.js"
 import type { PrintDocument } from "../print-document.js"
@@ -22,6 +22,41 @@ const information = Schema.Struct({
 })
 export type PdfMetadata = typeof information.Type
 
+// CoreGraphics misplaces tiling patterns painted directly in transparency groups.
+// Keep group compositing intact, but give its content a normal Form coordinate space.
+const normalizePatternGroups = (pdf: PDFDocument): boolean => {
+  const name = PDFName.of
+  let changed = false
+  // ponytail: leave tagged Forms intact; moving their content also needs structure-tree remapping.
+  for (const [ref, object] of pdf.context.enumerateIndirectObjects()) {
+    if (!(object instanceof PDFRawStream)) continue
+    const dict = object.dict
+    const group = dict.lookupMaybe(name("Group"), PDFDict)
+    if (dict.lookupMaybe(name("Subtype"), PDFName) !== name("Form") ||
+      group?.lookupMaybe(name("S"), PDFName) !== name("Transparency") ||
+      group.lookupMaybe(name("I"), PDFBool)?.asBoolean() !== true ||
+      group.lookupMaybe(name("K"), PDFBool)?.asBoolean() === true ||
+      !dict.lookupMaybe(name("Resources"), PDFDict)?.lookupMaybe(name("Pattern"), PDFDict)?.keys().length ||
+      dict.has(name("StructParents"))) continue
+    const content = object.clone(pdf.context)
+    content.dict.delete(name("Group"))
+    content.dict.delete(name("Matrix"))
+    const wrapper = pdf.context.stream("/Content Do\n")
+    for (const [key, value] of dict.entries()) {
+      if (!["Length", "Filter", "DecodeParms", "Resources"].some((field) => key === name(field))) {
+        wrapper.dict.set(key, value)
+      }
+    }
+    const resources = pdf.context.obj({ XObject: { Content: pdf.context.register(content) } })
+    const colorSpace = dict.lookup(name("Resources"), PDFDict).get(name("ColorSpace"))
+    if (colorSpace) resources.set(name("ColorSpace"), colorSpace)
+    wrapper.dict.set(name("Resources"), resources)
+    pdf.context.assign(ref, wrapper)
+    changed = true
+  }
+  return changed
+}
+
 /** Validate a host-printed PDF and attach bookmarks, without launching or rerendering Chromium. */
 export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocument, "html">, info?: PdfMetadata): Promise<Uint8Array> => {
   try {
@@ -42,6 +77,7 @@ export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocumen
       Math.abs(page.getHeight() * 25.4 / 72 - sizeOf(index).heightMm) > .5)) {
       throw new PageweftError("RENDER_FAILED", "export", "PDF 页数或纸张尺寸与预览不一致；请直接打印 printDocument.html 并使用 CSS 纸张设置")
     }
+    const normalized = normalizePatternGroups(pdf)
     const targets = new Map(data.targets.map((target) => [target.id, target]))
     if (data.pageLabels) {
       if (data.pageLabels.length !== data.pageCount || data.pageLabels.some((label, index) =>
@@ -66,7 +102,7 @@ export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocumen
     if (details.author !== undefined) pdf.setAuthor(details.author)
     if (details.creator !== undefined) pdf.setCreator(details.creator)
     if (details.producer !== undefined) pdf.setProducer(details.producer)
-    if (!data.outline.length) return data.pageLabels || Object.keys(details).length ? pdf.save() : bytes
+    if (!data.outline.length) return normalized || data.pageLabels || Object.keys(details).length ? pdf.save() : bytes
     const root = pdf.context.obj({ Type: "Outlines" })
     const rootRef = pdf.context.register(root)
     const append = (entries: ReadonlyArray<TocEntry>, parent: PDFDict, parentRef: PDFRef): number => {
