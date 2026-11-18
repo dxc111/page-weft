@@ -23,6 +23,7 @@ import { preparationStyleExpression, snapshotExpression } from "./snapshot.js"
 import { parseHeadlessOptions, type HeadlessPdfOptions } from "../render-options.js"
 export type { HeadlessPdfOptions } from "../render-options.js"
 import { RenderTimeoutError, restoreRenderError, type RenderPhase } from "../errors.js"
+import { RenderEvents, eventHandler, parseRenderUpdate, type RenderUpdate } from "../render-events.js"
 
 import { parsePaginationReport, type PaginationReport } from "../pagination-report.js"
 export type { PaginationReport } from "../pagination-report.js"
@@ -122,7 +123,8 @@ const prepareSource = async (
   html: string,
   css: string,
   options: HeadlessPdfOptions,
-  timeoutMs: number
+  timeoutMs: number,
+  events: RenderEvents
 ): Promise<Readonly<{ html: string; failures: ReadonlyArray<FailureRecord> }>> => {
   const page = await context.newPage()
   try {
@@ -132,6 +134,11 @@ const prepareSource = async (
       return { html: await page.evaluate<[], () => string>(snapshotExpression(html)), failures: [] }
     }
     const token = crypto.randomUUID()
+    if (events.enabled) {
+      await page.exposeFunction("__H2P_PREPARATION_ISSUE__", (value: { token?: unknown; event?: unknown }) => {
+        if (value?.token === token) events.update(parseRenderUpdate(value.event))
+      })
+    }
     await page.setViewport(options.scripts.viewport ?? defaultPreparationViewport)
     await page.setContent(preparationDocument(
       await page.evaluate<[], () => string>(preparationStyleExpression(html)),
@@ -154,7 +161,8 @@ const prepareSource = async (
       snapshot.failures,
       options.failurePolicy,
       options.failurePolicyTimeoutMs,
-      options.signal
+      options.signal,
+      events.enabled ? events.update : undefined
     )
     // Snapshot and fallback application must not execute source event handlers.
     await page.setJavaScriptEnabled(false)
@@ -175,14 +183,25 @@ export const renderPdf = async (
   input: RenderInput,
   options: HeadlessPdfOptions = {}
 ): Promise<RenderOutput> => {
+  const events = new RenderEvents(eventHandler(options))
+  try {
+    const output = await renderPdfTask(input, options, events)
+    events.complete("pdf", output.report.pageCount, output.report.warnings, output.report.diagnostics.warningCount)
+    return output
+  } catch (error) { throw events.fail(error, "render") }
+}
+
+const renderPdfTask = async (input: RenderInput, options: HeadlessPdfOptions, events: RenderEvents): Promise<RenderOutput> => {
   const startedAt = performance.now()
   const request = normalizeRenderRequest(input)
   options = parseHeadlessOptions(options)
   const timeoutMs = options.timeoutMs ?? DEFAULT_RENDER_TIMEOUT_MS
   const task = new RenderTask(timeoutMs, new HeadlessRenderTimeoutError(timeoutMs), options.signal, startedAt)
+  events.bind(task.signal)
   let browser: Browser | undefined
   let phase: RenderPhase = "launch"
   try {
+    events.update({ type: "stage", stage: "prepare" })
     const executablePath = await task.wait(() => findChromiumExecutable(options.executablePath))
     browser = await task.wait(() => puppeteer.launch({
       executablePath, headless: true, timeout: task.remainingMs, protocolTimeout: timeoutMs, signal: task.signal,
@@ -192,8 +211,9 @@ export const renderPdf = async (
     assertSupportedChromium(browserVersion)
     const context = await task.wait(() => browser!.createBrowserContext(), (late) => late.close())
     phase = "prepare"
-    const prepared = await task.wait(() => prepareSource(context, request.html, request.css, { ...options, signal: task.signal }, task.remainingMs))
+    const prepared = await task.wait(() => prepareSource(context, request.html, request.css, { ...options, signal: task.signal }, task.remainingMs, events))
     phase = "layout"
+    events.update({ type: "stage", stage: "layout" })
     const page = await task.wait(() => context.newPage(), (late) => late.close())
     await configurePage(page, options.allowRemoteResources === true, task.remainingMs, options.baseDirectory)
     await page.setContent("<!doctype html><html><head><meta charset=\"utf-8\"></head><body></body></html>", {
@@ -212,12 +232,16 @@ export const renderPdf = async (
     await page.waitForFunction(() => typeof (globalThis as typeof globalThis & {
       renderForPdf?: unknown
     }).renderForPdf === "function")
-    const rendered = await task.wait(() => page.evaluate(async (input) => {
+    if (events.enabled) await page.exposeFunction("__H2P_RENDER_UPDATE__", (value: unknown) => events.update(parseRenderUpdate(value)))
+    const rendered = await task.wait(() => page.evaluate(async ({ input, observe }) => {
       const render = (globalThis as typeof globalThis & {
-        renderForPdf: (value: typeof input) => Promise<unknown>
+        renderForPdf: (value: typeof input, onUpdate?: (event: RenderUpdate) => Promise<void>) => Promise<unknown>
       }).renderForPdf
+      const onUpdate = observe ? (event: RenderUpdate) => (globalThis as typeof globalThis & {
+        __H2P_RENDER_UPDATE__: (event: RenderUpdate) => Promise<void>
+      }).__H2P_RENDER_UPDATE__(event) : undefined
       try {
-        return { ok: true as const, report: await render(input) }
+        return { ok: true as const, report: await render(input, onUpdate) }
       } catch (error) {
         // CDP derives Error names from constructor names, which minification changes.
         if (error instanceof Error) return {
@@ -226,7 +250,7 @@ export const renderPdf = async (
         }
         throw error
       }
-    }, { ...request, html: prepared.html, css: options.scripts?.enabled ? "" : request.css }))
+    }, { input: { ...request, html: prepared.html, css: options.scripts?.enabled ? "" : request.css }, observe: events.enabled }))
     if (!rendered.ok) throw restoreTocError(rendered.error)
     const coreReport = parsePaginationReport(rendered.report)
     const report = withBrowserMetrics({
@@ -237,11 +261,13 @@ export const renderPdf = async (
       ],
       diagnostics: {
         ...coreReport.diagnostics,
+        warningCount: coreReport.diagnostics.warningCount + prepared.failures.length,
         preparation: { failures: prepared.failures }
       }
     }, await page.metrics(), browserVersion)
     const [baseWidth, baseHeight] = paperSizeMm[request.format]
     phase = "export"
+    events.update({ type: "stage", stage: "export" })
     const [width, height] = request.landscape ? [baseHeight, baseWidth] : [baseWidth, baseHeight]
     let bytes = await task.wait(() => page.pdf({
       width: `${width}mm`,

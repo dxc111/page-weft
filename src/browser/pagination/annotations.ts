@@ -1,6 +1,7 @@
 import type { RenderRequest } from "../../contract.js"
 import { PageweftError } from "../../errors.js"
 import type { PaginationMetrics } from "./metrics.js"
+import { warn, type RenderUpdates } from "../render-updates.js"
 import { scaleInto } from "./geometry.js"
 import { canSplitText, fragment, preferredBreak, textMap } from "./text.js"
 
@@ -53,7 +54,7 @@ export class Annotations {
   // Relational selectors can change source or note styles as body trials mount.
   readonly contextualStyles = /:has\(/i.test(document.querySelector("[data-h2p-source-style]")?.textContent ?? "")
 
-  constructor(private readonly source: HTMLElement, readonly request: RenderRequest, warnings: string[]) {
+  constructor(private readonly source: HTMLElement, readonly request: RenderRequest, warnings: string[], readonly events?: RenderUpdates) {
     this.widthMm = request.annotations?.widthMm ?? 34
     this.gapMm = request.annotations?.gapMm ?? 6
     this.noteGap = (request.annotations?.noteGapMm ?? 2) * 96 / 25.4
@@ -71,7 +72,7 @@ export class Annotations {
         if (call.closest(bodySelector)) continue
         for (const id of idsOf(call)) {
           const body = targets.get(id)
-          if (!body) { warnings.push(`批注引用缺少对应正文：${id}`); continue }
+          if (!body) { warn(warnings, events, "ANNOTATION_BODY_MISSING", `批注引用缺少对应正文：${id}`); continue }
           if (!this.records.has(id)) {
             const map = textMap(body)
             this.records.set(id, { id, body, map, atomic: body.matches("img,svg,canvas,video,table,pre") || !canSplitText(body) })
@@ -83,7 +84,7 @@ export class Annotations {
         // Keep a point anchor inside text fragments, including at a paragraph end.
         if (call.childNodes.length === 0) call.append(document.createTextNode("\u2060"))
       }
-      for (const body of bodies) if (!this.records.has(body.id)) warnings.push(`批注正文没有引用：${body.id}`)
+      for (const body of bodies) if (!this.records.has(body.id)) warn(warnings, events, "ANNOTATION_REFERENCE_MISSING", `批注正文没有引用：${body.id}`)
     }
     // Annotation definitions are export metadata, never an inline appendix.
     bodies.forEach(body => body.remove())
@@ -356,7 +357,8 @@ export class AnnotationPage {
     this.notes.pending = this.remaining
     for (const piece of this.pieces) {
       this.notes.placed.add(piece.cursor.id)
-      if (piece.scale < 1) this.warnings.push(`批注 ${piece.cursor.id} 已缩放至 ${(piece.scale * 100).toFixed(1)}%`)
+      if (piece.scale < 1) warn(this.warnings, this.notes.events, "ANNOTATION_SCALED",
+        `批注 ${piece.cursor.id} 已缩放至 ${(piece.scale * 100).toFixed(1)}%`, { page: this.page })
     }
   }
 }

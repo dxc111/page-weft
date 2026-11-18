@@ -15,6 +15,7 @@ import { waitForLoad } from "./load-event.js"
 import { cloneRenderedTree } from "./rendered-snapshot.js"
 import { createPrintDocument } from "./print-document.js"
 import type { PrintDocument } from "../print-document.js"
+import { RenderEvents, eventHandler } from "../render-events.js"
 
 export type PaginatedViewSource = string | Element | DocumentFragment
 export type PaginatedViewRequest = Omit<RenderInput, "html" | "printBackground"> & Readonly<{
@@ -98,6 +99,15 @@ export class PaginatedView {
   }
 
   async render(request: PaginatedViewRequest, options: RenderOptions = {}): Promise<PaginatedViewResult> {
+    const events = new RenderEvents(eventHandler(options))
+    try {
+      const result = await this.#render(request, options, events)
+      events.complete("preview", result.pageCount, result.report.warnings, result.report.diagnostics.warningCount)
+      return result
+    } catch (error) { throw events.fail(error, "layout") }
+  }
+
+  async #render(request: PaginatedViewRequest, options: RenderOptions, events: RenderEvents): Promise<PaginatedViewResult> {
     const startedAt = performance.now()
     if (!request || typeof request !== "object") throw new InputError({ message: "渲染请求必须是对象" })
     const { source, scripts, failurePolicy, failurePolicyTimeoutMs, ...layout } = request
@@ -111,6 +121,7 @@ export class PaginatedView {
     this.#task?.cancel(new PaginatedViewSupersededError())
     const timeoutMs = execution.timeoutMs ?? DEFAULT_RENDER_TIMEOUT_MS
     const task = new RenderTask(timeoutMs, new RenderTimeoutError(timeoutMs), execution.signal, startedAt)
+    events.bind(task.signal)
     this.#task = task
     const revision = ++this.#revision
     let frame: HTMLIFrameElement | undefined
@@ -119,12 +130,15 @@ export class PaginatedView {
       if (revision !== this.#revision) throw new PaginatedViewSupersededError()
     }
     try {
-      const prepared = await task.wait(() => prepareSourceHtml(input.html, execution.scripts, task.signal, baseUrl, input.css))
+      events.update({ type: "stage", stage: "prepare" })
+      const prepared = await task.wait(() => prepareSourceHtml(input.html, execution.scripts, task.signal, baseUrl, input.css,
+        events.enabled ? events.update : undefined))
       current()
       const snapshot = await task.wait(() => handlePreparationFailures(
-        prepared, execution.failurePolicy, execution.failurePolicyTimeoutMs, task.signal
+        prepared, execution.failurePolicy, execution.failurePolicyTimeoutMs, task.signal, events.enabled ? events.update : undefined
       ))
       current()
+      events.update({ type: "stage", stage: "layout" })
       frame = document.createElement("iframe")
       frame.title = this.#options.title ?? "HTML 分页视图"
       frame.style.cssText = `display:block;width:${this.#container.clientWidth}px;min-height:480px;border:0;position:absolute;left:-100000px;visibility:hidden`
@@ -145,7 +159,7 @@ export class PaginatedView {
         // Yield in the host's task queue so iframe continuations cannot starve cancellation timers.
         await yieldToTask()
         task.check()
-      }, execution.extensions)))
+      }, execution.extensions, events.enabled ? events.update : undefined)))
       current()
       const report: PaginationReport = {
         ...coreReport,
@@ -155,6 +169,7 @@ export class PaginatedView {
         ],
         diagnostics: {
           ...coreReport.diagnostics,
+          warningCount: coreReport.diagnostics.warningCount + snapshot.failures.length,
           preparation: { failures: snapshot.failures }
         }
       }

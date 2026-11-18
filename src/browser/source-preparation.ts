@@ -2,6 +2,9 @@ import preparationRuntimeSource from "./preparation-runtime-source.js"
 import { abortable } from "../render-task.js"
 import { PageweftError } from "../errors.js"
 import { prepareStyleDocument } from "./rendered-snapshot.js"
+import { parseRenderUpdate } from "../render-events.js"
+import type { RenderUpdateSink } from "./render-updates.js"
+import { sanitizeMediaHtml } from "./sanitize-snapshot.js"
 
 export type ScriptExecutionOptions = Readonly<{
   enabled?: boolean
@@ -61,7 +64,7 @@ export const preparationDocument = (
   const escapedBaseUrl = baseUrl?.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
   const settings = JSON.stringify({ token, readyMode: options.ready ?? "load", timeoutMs: options.timeoutMs ?? 5_000, css }).replaceAll("<", "\\u003c")
   const script = `(() => { ${preparationRuntimeSource};PageweftPreparation.startPreparation(${settings}) })()`
-  const bootstrap = `${escapedBaseUrl ? `<base href="${escapedBaseUrl}">` : ""}<script data-h2p-preparation>${script}</script>`
+  const bootstrap = `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; object-src 'none'">${escapedBaseUrl ? `<base href="${escapedBaseUrl}">` : ""}<script data-h2p-preparation>${script}</script>`
   if (/<head(?:\s[^>]*)?>/i.test(html)) return html.replace(/<head(?:\s[^>]*)?>/i, (head) => `${head}${bootstrap}`)
   if (/<html(?:\s[^>]*)?>/i.test(html)) {
     return html.replace(/<html(?:\s[^>]*)?>/i, (root) => `${root}<head>${bootstrap}</head>`)
@@ -74,7 +77,8 @@ export const prepareSourceHtml = async (
   options: ScriptExecutionOptions | undefined,
   signal?: AbortSignal,
   baseUrl?: string,
-  css = ""
+  css = "",
+  onUpdate?: RenderUpdateSink
 ): Promise<StableSnapshot> => {
   signal?.throwIfAborted()
   if (!options?.enabled) return { html, failures: [] }
@@ -95,9 +99,15 @@ export const prepareSourceHtml = async (
       message: `脚本准备超过 ${timeoutMs} ms，隔离页面未返回 Stable Snapshot`
     }])), timeoutMs + 1_000)
     receive = (event: MessageEvent) => {
-      const value = event.data as { type?: unknown; token?: unknown; html?: unknown; failures?: unknown }
+      const value = event.data as { type?: unknown; token?: unknown; html?: unknown; failures?: unknown; event?: unknown }
       if (event.source !== frame.contentWindow || !value || typeof value !== "object" ||
-        value.type !== "html2pdf:prepared" || value.token !== token) return
+        value.token !== token) return
+      if (value.type === "html2pdf:issue") {
+        try { void Promise.resolve(onUpdate?.(parseRenderUpdate(value.event))).catch(reject) }
+        catch (error) { reject(error) }
+        return
+      }
+      if (value.type !== "html2pdf:prepared") return
       window.clearTimeout(timeout)
       window.removeEventListener("message", receive!)
       try { resolve(parseStableSnapshot(value)) }
@@ -105,7 +115,7 @@ export const prepareSourceHtml = async (
     }
     window.addEventListener("message", receive)
   })
-  const prepared = preparationDocument(prepareStyleDocument(html), token, options, baseUrl, css)
+  const prepared = preparationDocument(prepareStyleDocument(sanitizeMediaHtml(html)), token, options, baseUrl, css)
   if (options.nonce) {
     const source = new DOMParser().parseFromString(prepared, 'text/html')
     source.querySelectorAll('script').forEach(script => script.setAttribute('nonce', options.nonce!))

@@ -2,6 +2,10 @@ import type { RenderRequest } from "../contract.js"
 import type { PaginationReport } from "../pagination-report.js"
 import { sanitizeSnapshot } from "./sanitize-snapshot.js"
 import { PageweftError } from "../errors.js"
+import type { RenderUpdates } from "./render-updates.js"
+import { waitForPageBackgrounds } from "./css-resources.js"
+import { collectRemovedMedia } from "./media-diagnostics.js"
+import type { PaginationDecision } from "../pagination-report.js"
 
 const scopeTemplateIds = (area: HTMLElement, prefix: string) => {
   let serial = 0
@@ -30,9 +34,12 @@ const scopeTemplateIds = (area: HTMLElement, prefix: string) => {
 }
 
 /** Templates are ordinary HTML in the reserved page margins, shared by preview and print. */
-export const applyPageTemplate = async (request: RenderRequest, report: PaginationReport) => {
-  if (!request.pageTemplate && !request.sections?.some(section => section.pageTemplate)) return report
+export const applyPageTemplate = async (request: RenderRequest, report: PaginationReport, events?: RenderUpdates) => {
+  if (!request.pageTemplate && !request.sections?.some(section => section.pageTemplate)) {
+    return waitForPageBackgrounds(request, report, events)
+  }
   const { margins, firstPageMargins, pages } = report.diagnostics.pageGeometry
+  const mediaWarnings: string[] = [], mediaDecisions: PaginationDecision[] = []
   const style = document.createElement("style")
   style.dataset.pageweftTemplate = ""
   const disableNative = ["top-left-corner", "top-left", "top-center", "top-right", "top-right-corner",
@@ -80,6 +87,7 @@ export const applyPageTemplate = async (request: RenderRequest, report: Paginati
       area.setAttribute(`data-pageweft-${position}`, "")
       area.innerHTML = html
       sanitizeSnapshot(area)
+      collectRemovedMedia(area, request, mediaWarnings, mediaDecisions, events, number)
       const slots: Record<string, string | undefined> = {
         "page": label?.label, "pages": label ? String(report.pageCount) : undefined,
         "physical-page": String(number), "section-page": label ? String(label.sectionPage) : undefined,
@@ -119,11 +127,21 @@ export const applyPageTemplate = async (request: RenderRequest, report: Paginati
   if (request.resourceMode === "error" && warnings.length) {
     throw new PageweftError("RESOURCE_FAILED", "layout", warnings.join("；"))
   }
+  for (const message of warnings) {
+    // Keep the report's existing warning list; only publish its notifications here.
+    events?.emit({ type: "issue", issue: { code: "TEMPLATE_RESOURCE_FAILED", phase: "layout",
+      message, action: "continue", pass: events.pass } })
+  }
+  const addedWarnings = [...mediaWarnings, ...warnings]
+  const result = addedWarnings.length ? { ...report, warnings: [...report.warnings, ...addedWarnings],
+    diagnostics: { ...report.diagnostics, warningCount: report.diagnostics.warningCount + addedWarnings.length,
+      decisionCount: report.diagnostics.decisionCount + mediaDecisions.length,
+      decisions: [...report.diagnostics.decisions, ...mediaDecisions].slice(0, 100) } } : report
+  const completed = await waitForPageBackgrounds(request, result, events)
   for (const area of areas) {
     if (area.scrollHeight > area.clientHeight + 1 || area.scrollWidth > area.clientWidth + 1) {
       throw new PageweftError("CONTENT_OVERSIZE", "layout", "页眉或页脚超出预留边距；请增加对应边距或缩小模板内容")
     }
   }
-  return warnings.length ? { ...report, warnings: [...report.warnings, ...warnings],
-    diagnostics: { ...report.diagnostics, warningCount: report.diagnostics.warningCount + warnings.length } } : report
+  return completed
 }

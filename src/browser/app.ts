@@ -85,7 +85,7 @@ const requestBody = () => ({
 
 const showReport = (report: RenderReport, elapsed: number) => {
   elements.stage.classList.remove("empty")
-  elements.status.textContent = `完成 · ${report.pageCount ?? "?"} 页 · ${(elapsed / 1000).toFixed(1)} s`
+  elements.status.textContent = `完成 · ${report.pageCount ?? "?"} 页 · ${(elapsed / 1000).toFixed(1)} s${report.warnings?.length ? " · 有提示，请检查内容" : ""}`
   if (report.warnings?.length) {
     elements.note.replaceChildren()
     const title = document.createElement("b")
@@ -99,6 +99,7 @@ const render = async () => {
   elements.render.disabled = true
   elements.status.className = ""
   elements.status.textContent = "正在浏览器中分页…"
+  elements.note.textContent = ""
 
   try {
     const request = requestBody()
@@ -110,7 +111,12 @@ const render = async () => {
       marginMm: request.marginMm,
       oversizeMode: request.oversizeMode,
       toc: request.toc
-    })
+    }, { onEvent(event) {
+      if (event.type === "stage") elements.status.textContent = event.stage === "prepare" ? "正在准备内容…" : "正在排版…"
+      if (event.type === "progress") elements.status.textContent = event.currentPage === 0
+        ? `正在排版 · 第 ${event.pass} 轮…` : `正在排版 · 第 ${event.pass} 轮 · 第 ${event.currentPage} 页`
+      if (event.type === "issue") elements.note.textContent = event.issue.message
+    } })
     showReport(result.report, performance.now() - started)
   } catch (error) {
     elements.status.className = "error"

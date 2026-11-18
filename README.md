@@ -82,6 +82,8 @@ await pending // 抛出 RenderAbortedError；cause 保留取消原因
 
 `destroy()` 会取消正在进行的任务并移除视图，可以重复调用。取消会停止等待和回收渲染资源；宿主 Failure Policy 已启动的异步工作仍由宿主自行管理。
 
+浏览器和 Node 的运行选项还接受 `onEvent(event)`，统一通知 `stage`、`progress`、`issue`、`completed`、`failed`、`cancelled`。分页进度提供当前轮次和页码；中途问题提供原因及处理决定。成功事件附最终警告摘要，失败和取消仍通过 Promise 拒绝。独立 PDF 后处理可使用 `completePdf(bytes, snapshot, metadata, { onEvent })`。完整字段及回调语义见 [进度、中途问题与完成通知](docs/content/browser.md#进度中途问题与完成通知)；宿主应在文件保存成功后再显示导出完成。
+
 ### 目录、页内导航与 PDF 书签
 
 在 `view.render()` 或 `renderPdf()` 的请求中设置 `toc: true`，即可从可见的 `h1`、`h2`、`h3` 自动生成多级正文目录。预览仅显示分页内容；Node/CLI 导出的 PDF 包含目录内链和同层级书签。默认关闭。
@@ -154,7 +156,9 @@ const result = await view.render({
 
 宿主打印后调用 `import { completePdf } from "pageweft/pdf"`，即可写入 PDF 页标签并验证物理页与书签；此入口不引入浏览器启动器。Node 的 `renderPdf()` 自动完成此步骤。
 
-需要严格输出时设置 `resourceMode: "error"`，坏图、加载失败的字体和未内联的外部样式表会阻止渲染。默认 `warn` 保持兼容。`oversizeMode: "error"` 禁止强制缩放或溢出；`minScale` 可限制默认 scale 模式的最低比例，低于下限报 `CONTENT_OVERSIZE`。未设置时保留原有缩放行为。
+需要严格输出时设置 `resourceMode: "error"`，坏图、加载失败的字体、生效的 CSS 背景（含伪元素与页面模板）和未内联的外部样式表会阻止渲染。背景按 URL 去重并等待解码；`image-set()` 只检查当前密度选中的资源。默认 `warn` 保持兼容。未转换的 `iframe/object/embed` 仍会安全移除，新增 `CONTENT_MEDIA_REMOVED` 诊断；严格资源模式会拒绝这类内容。请预先提供静态封面、标题和链接。输入脚本即使显式启用，准备环境也不允许加载子框架或 object。
+
+`oversizeMode: "error"` 禁止强制缩放或溢出；`minScale` 可限制默认 scale 模式的最低比例，低于下限报 `CONTENT_OVERSIZE`。未设置时保留原有缩放行为。
 
 ### 命名页面与混合纸张
 

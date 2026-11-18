@@ -2,10 +2,12 @@ import { Either, Schema } from "effect"
 import { InputError, inputErrorFromParse } from "./contract.js"
 import type { FailurePolicy } from "./browser/failure-policy.js"
 import { isPaginationExtension, type PaginationExtension } from "./browser/pagination/extensions.js"
+import type { RenderEventHandler } from "./render-events.js"
 
 const timeout = Schema.Number.pipe(Schema.int(), Schema.between(1, 2_147_483_647))
 const optional = <S extends Schema.Schema.Any>(schema: S) => Schema.optionalWith(schema, { exact: true })
 const fields = {
+  onEvent: optional(Schema.declare<RenderEventHandler>((value): value is RenderEventHandler => typeof value === "function")),
   baseUrl: optional(Schema.String.pipe(Schema.filter((value) => {
     try { return !["javascript:", "data:", "blob:"].includes(new URL(value).protocol) }
     catch { return false }

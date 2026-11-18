@@ -3,6 +3,8 @@ import type { PaginationMetrics } from "./metrics.js"
 import type { LayoutElement } from "./layout-element.js"
 
 const epsilon = 0.75
+const skipOversizeSelector = "[data-pageweft-skip-oversize]"
+export const skipsOversize = (element: Element) => element.matches(skipOversizeSelector)
 type GeometryMetrics = Pick<PaginationMetrics, "geometryReads" | "deepVisualScans">
 
 const visibleRects = (root: Element, deep: boolean, metrics: GeometryMetrics) => {
@@ -12,6 +14,8 @@ const visibleRects = (root: Element, deep: boolean, metrics: GeometryMetrics) =>
   if (deep) metrics.deepVisualScans += 1
   return elements
     .filter((element) => {
+      // The host owns a marked component's internals; retain its outer box.
+      if (element !== root && element.parentElement?.closest(skipOversizeSelector)) return false
       const style = getComputedStyle(element)
       return style.display !== "none" && style.visibility !== "hidden"
     })
@@ -46,6 +50,10 @@ export const fitsWidth = (content: HTMLElement, metrics: GeometryMetrics) => {
   const range = document.createRange()
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node instanceof Element) {
+      if (node.parentElement?.closest(skipOversizeSelector)) continue
+      // This unpainted containing block preserves authored percentages; only
+      // its float descendant and the reserved slot contribute visible bounds.
+      if (node.classList.contains("h2p-float-content")) continue
       const rects = [...node.getClientRects()]
       metrics.geometryReads += rects.length
       if (rects.every(rect => inside(rect))) continue
@@ -57,6 +65,7 @@ export const fitsWidth = (content: HTMLElement, metrics: GeometryMetrics) => {
       const right = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth)
       if (!rects.every(rect => inside(rect, left, right))) return false
     } else {
+      if (node.parentElement?.closest(skipOversizeSelector)) continue
       range.selectNodeContents(node)
       const rects = [...range.getClientRects()]
       metrics.geometryReads += rects.length
@@ -87,6 +96,48 @@ export const fitsPage = (
 export const createsVisualTransform = (source: Element) => {
   const style = getComputedStyle(source)
   return style.transform !== "none"
+}
+
+/** Reserve the painted extent of a float without changing its percentage containing block. */
+export const wrapVisualFloat = (source: LayoutElement, clone: LayoutElement, metrics: PaginationMetrics) => {
+  // Identity transforms need no new containing block or rounding of widths.
+  if (![source, ...source.querySelectorAll("[data-h2p-visual]")].some(element => {
+    const transform = getComputedStyle(element).transform
+    return transform !== "none" && !new DOMMatrixReadOnly(transform).isIdentity
+  })) return { node: clone, finalize() {} }
+  const style = getComputedStyle(source)
+  const slot = document.createElement("div")
+  const inner = document.createElement("div")
+  inner.className = "h2p-float-content"
+  slot.className = "h2p-float-slot"
+  // Author rules such as div { padding: 10%; background: ... } must not paint
+  // these implementation boxes or change the preserved containing width.
+  slot.style.cssText = "all:unset!important;display:block!important;position:relative!important"
+  slot.style.setProperty("float", style.cssFloat, "important")
+  slot.style.setProperty("clear", style.clear, "important")
+  slot.style.setProperty("margin", style.margin, "important")
+  inner.style.cssText = "all:unset!important;position:absolute!important;display:flow-root!important"
+  clone.style.setProperty("margin", "0", "important")
+  inner.append(clone)
+  slot.append(inner)
+  return {
+    node: slot,
+    finalize() {
+      // Keep width/min/max-width and percentage padding relative to the same
+      // content width as the source, even after the outer float slot shrinks.
+      slot.style.setProperty("width", "100%", "important")
+      inner.style.setProperty("left", "0", "important")
+      inner.style.setProperty("top", "0", "important")
+      const origin = slot.getBoundingClientRect()
+      inner.style.setProperty("width", `${origin.width}px`, "important")
+      const bounds = visualBounds(clone, true, metrics)
+      metrics.geometryReads++
+      inner.style.setProperty("left", `${origin.left - bounds.left}px`, "important")
+      inner.style.setProperty("top", `${origin.top - bounds.top}px`, "important")
+      slot.style.setProperty("width", `${bounds.width}px`, "important")
+      slot.style.setProperty("height", `${bounds.height}px`, "important")
+    }
+  }
 }
 
 export const wrapTransformed = (
@@ -135,6 +186,8 @@ export const wrapScaled = (
     node: slot,
     resize(widthOnly = false) {
       scaler.style.transform = ""
+      scaler.style.contain = ""
+      scaler.style.containIntrinsicHeight = ""
       const area = pageContent.getBoundingClientRect()
       const origin = slot.getBoundingClientRect()
       metrics.geometryReads += 2
@@ -142,12 +195,18 @@ export const wrapScaled = (
       // changes their layout width, and older Chromium reports unzoomed bounds.
       scaler.style.setProperty("width", `${origin.width}px`, "important")
       const bounds = visualBounds(scaler, true, metrics)
-      metrics.geometryReads += 2
+      const intrinsicHeight = scaler.getBoundingClientRect().height
+      metrics.geometryReads += 3
       const layoutWidth = Math.max(bounds.width, scaler.scrollWidth)
       const layoutHeight = Math.max(bounds.height, scaler.scrollHeight)
       const widthRatio = layoutWidth > 0 ? Math.max(0, Math.min(widthOnly ? origin.width : Infinity, area.right - origin.left)) / layoutWidth : 1
       const heightRatio = !widthOnly && layoutHeight > 0 ? Math.max(0, area.bottom - origin.top) / layoutHeight : 1
       const ratio = Math.min(1, widthRatio, heightRatio)
+      // A size-contained box is monolithic in native printing. Otherwise
+      // Chromium fragments nested absolute images at their unscaled positions
+      // and can omit them entirely. Preserve the measured auto block size.
+      scaler.style.containIntrinsicHeight = `${intrinsicHeight}px`
+      scaler.style.contain = "size"
       scaler.style.transform = `scale(${ratio})`
       slot.style.height = `${layoutHeight * ratio}px`
       slot.dataset.h2pScale = String(ratio)

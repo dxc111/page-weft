@@ -5,6 +5,7 @@ import { flattenToc, TocError, type TocEntry } from "../../toc.js"
 import { createExtensionHost } from "./extensions.js"
 import { paginate as paginateOnce, type PaginationDependencies, type PaginationReport } from "./paginator.js"
 import { fillTocPages, prepareToc, tocStyles } from "./toc-source.js"
+import { warn } from "../render-updates.js"
 
 const locateTargets = (entries: ReadonlyArray<TocEntry>): Map<string, number> => {
   const wanted = new Set(flattenToc(entries).map(({ id }) => id))
@@ -51,7 +52,7 @@ export const paginate = async (
   const maxOperations = dependencies.limits?.maxOperations ?? 1_000_000
   const observerWarnings: string[] = []
   const host = createExtensionHost(dependencies.extensions, (extension, error) => {
-    observerWarnings.push(`扩展 ${extension.id} 的观察钩子失败：${String(error)}`)
+    warn(observerWarnings, dependencies.events, "EXTENSION_OBSERVER_FAILED", `扩展 ${extension.id} 的观察钩子失败：${String(error)}`)
   })
   const input = await host.transformInput({ html: request.html, css: request.css })
   let html = input.html
@@ -70,6 +71,7 @@ export const paginate = async (
   }
   for (let pass = 1; pass <= maxPasses; pass++) {
     checkBudget()
+    if (dependencies.events) dependencies.events.pass = pass
     const report = await paginateOnce({ ...request, html, css }, {
       ...dependencies,
       limits: { ...dependencies.limits, maxLayoutMs: maxLayoutMs - (performance.now() - startedAt), maxOperations: maxOperations - operations },
@@ -114,7 +116,8 @@ export const paginate = async (
         } }
       }
       await host.observe({ type: "completed", ...result })
-      return result
+      return { ...result, warnings: [...report.warnings, ...observerWarnings],
+        diagnostics: { ...result.diagnostics, warningCount: report.diagnostics.warningCount + observerWarnings.length } }
     }
     if (seen.has(signature)) throw new TocError("TOC_NOT_CONVERGED", "目录页码出现重复振荡")
     seen.add(signature)

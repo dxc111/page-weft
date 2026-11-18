@@ -106,10 +106,12 @@ export const immediateScheduler: LayoutScheduler = {
 export const completeLayout = async <Task extends LayoutTask>(
   run: LayoutRun<Task>,
   scheduler: LayoutScheduler,
-  metrics: PaginationMetrics
+  metrics: PaginationMetrics,
+  onBatch?: () => void
 ) => {
   while (!run.done) {
     const batch = run.step(scheduler.budget)
+    onBatch?.()
     metrics.maxBatchMs = Math.max(metrics.maxBatchMs, batch.elapsedMs)
     if (!batch.done) {
       metrics.yields += 1
