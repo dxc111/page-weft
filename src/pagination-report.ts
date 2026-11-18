@@ -43,6 +43,10 @@ const diagnostics = Schema.Struct({
   pageOverflow: Schema.Struct({
     count, maxPixels: number, pages: Schema.Array(Schema.Struct({ page: count, pixels: number }))
   }),
+  visualOverflow: Schema.optional(Schema.Struct({
+    count, items: Schema.Array(Schema.Struct({ page: count, sourceRef: Schema.String,
+      left: number, right: number, top: number, bottom: number }))
+  })),
   lists: Schema.Struct({
     continuationCount: count,
     continuations: Schema.Array(Schema.Struct({ page: count, sourceRef: Schema.String })),

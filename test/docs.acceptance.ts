@@ -428,12 +428,49 @@ describe("published developer documentation", () => {
         document.querySelector<HTMLButtonElement>("[data-run]")!.click()
         document.querySelector<HTMLButtonElement>("[data-cancel]")!.click()
       })
-      await page.waitForFunction(() => document.querySelector("[data-status]")?.textContent?.includes("RENDER_ABORTED"))
+      await page.waitForSelector('[data-status][data-state="cancelled"]')
+      assert.match(await page.$eval('[data-status]', node => node.textContent!), /已取消/)
+      assert.equal(await page.$eval("[data-preview] iframe", (node) =>
+        (node as HTMLIFrameElement).contentDocument!.querySelector("h1")?.textContent), "Developer edited content")
       await page.click("[data-reset]")
       await completed(page)
       assert.match(await page.$eval("[data-html]", (node) => (node as HTMLTextAreaElement).value), /荷塘月色/)
       await page.setViewport({ width: 390, height: 844 })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true)
+    } finally { await page.close() }
+  })
+
+  it("shows pagination progress and retains warnings on successful completion", async () => {
+    const page = await browser.newPage()
+    try {
+      await page.goto(`${site.url}#/playground`)
+      await completed(page)
+      const outcome = await page.evaluate(async () => {
+        const status = document.querySelector<HTMLElement>('[data-status]')!
+        const messages: string[] = []
+        const finished = new Promise<void>(resolve => {
+          const observer = new MutationObserver(() => {
+            messages.push(status.textContent ?? "")
+            if (status.dataset.state === "complete" || status.dataset.state === "error") {
+              observer.disconnect()
+              resolve()
+            }
+          })
+          observer.observe(status, { attributes: true, childList: true, subtree: true })
+        })
+        const input = document.querySelector<HTMLTextAreaElement>('[data-html]')!
+        input.value = '<h1>Observed report</h1><img src="data:image/png;base64,broken">' + '<p style="break-after:page">Body</p>'.repeat(40)
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+        document.querySelector<HTMLButtonElement>('[data-run]')!.click()
+        await finished
+        return { messages, state: status.dataset.state, status: status.textContent,
+          warnings: document.querySelector('[data-warnings]')!.textContent }
+      })
+      assert.equal(outcome.state, "complete")
+      assert.ok(outcome.messages.some(message => /正在排版 · 第 \d+ 轮/.test(message)), JSON.stringify(outcome.messages))
+      assert.ok(outcome.messages.some(message => message.includes("图片资源加载失败")), JSON.stringify(outcome.messages))
+      assert.ok(Number(outcome.warnings) > 0)
+      assert.match(outcome.status!, /有提示，请检查内容/)
     } finally { await page.close() }
   })
 

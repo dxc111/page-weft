@@ -1,4 +1,4 @@
-import type { PaginatedView, PaginatedViewRequest, RenderOptions } from "../../../src/index.js"
+import type { PaginatedView, PaginatedViewRequest, RenderOptions, RenderEventHandler } from "../../../src/index.js"
 
 export type PlaygroundScenario = Readonly<{
   request: PaginatedViewRequest & { source: string }
@@ -14,7 +14,7 @@ export const scenarioOptions = (scenario: PlaygroundScenario, target: "preview" 
     ...(target === "node" && scenario.prepareSource ? { scripts: { ...options.scripts, enabled: true } } : {}) }
 }
 
-export const renderScenario = (view: PaginatedView, scenario: PlaygroundScenario, signal: AbortSignal, nonce?: string) => {
+export const renderScenario = (view: PaginatedView, scenario: PlaygroundScenario, signal: AbortSignal, nonce?: string, onEvent?: RenderEventHandler) => {
   let source: PaginatedViewRequest["source"] = scenario.request.source
   if (scenario.prepareSource) {
     const document = new DOMParser().parseFromString(scenario.request.source, "text/html")
@@ -23,5 +23,6 @@ export const renderScenario = (view: PaginatedView, scenario: PlaygroundScenario
   }
   const options = scenarioOptions(scenario, "preview")
   return view.render({ ...scenario.request, source }, { ...options,
+    ...(onEvent ? { onEvent } : {}),
     ...(nonce && options.scripts?.enabled ? { scripts: { ...options.scripts, nonce } } : {}), signal })
 }

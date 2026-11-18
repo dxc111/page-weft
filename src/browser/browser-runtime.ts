@@ -2,6 +2,7 @@ import { paginate } from "./pagination/toc-pagination.js"
 import { browserRuntimeKey, type BrowserRuntimeWindow } from "./browser-protocol.js"
 import { applyPageTemplate } from "./page-template.js"
 import { cooperativeScheduler } from "./pagination/layout-run.js"
+import { RenderUpdates } from "./render-updates.js"
 
 const decorateView = () => {
   const style = document.createElement("style")
@@ -24,16 +25,19 @@ body { padding: 24px !important; }
 
 const runtimeWindow = globalThis as typeof globalThis & BrowserRuntimeWindow
 runtimeWindow[browserRuntimeKey] = Object.freeze({
-  render: async (request, yieldControl, extensions) => {
-    const scheduler = cooperativeScheduler(yieldControl ? { yieldControl } : {})
-    const report = await applyPageTemplate(request, await paginate(request, { scheduler, ...(extensions ? { extensions } : {}) }))
-    decorateView()
-    for (const link of document.querySelectorAll<HTMLAnchorElement>(".h2p-output [data-pageweft-toc] a[href^='#']")) {
-      link.addEventListener("click", (event) => {
-        event.preventDefault()
-        document.getElementById(decodeURIComponent(link.hash.slice(1)))?.scrollIntoView({ block: "start" })
-      })
-    }
-    return report
+  render: async (request, yieldControl, extensions, onUpdate) => {
+    const events = new RenderUpdates(onUpdate)
+    try {
+      const scheduler = cooperativeScheduler(yieldControl ? { yieldControl } : {})
+      const report = await applyPageTemplate(request, await paginate(request, { scheduler, events, ...(extensions ? { extensions } : {}) }), events)
+      decorateView()
+      for (const link of document.querySelectorAll<HTMLAnchorElement>(".h2p-output [data-pageweft-toc] a[href^='#']")) {
+        link.addEventListener("click", (event) => {
+          event.preventDefault()
+          document.getElementById(decodeURIComponent(link.hash.slice(1)))?.scrollIntoView({ block: "start" })
+        })
+      }
+      return report
+    } finally { await events.flush() }
   }
 })

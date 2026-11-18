@@ -3,7 +3,7 @@ import type { RenderRequest } from "../../contract.js"
 import type { FootnoteContinuation } from "./footnote-flow.js"
 import { AnnotationPage, type Annotations } from "./annotations.js"
 import { type FootnoteRegistry } from "./footnotes.js"
-import { fitsPage, fitsWidth, scaleInto, wrapScaled, wrapTransformed } from "./geometry.js"
+import { fitsPage, fitsWidth, scaleInto, skipsOversize, wrapScaled, wrapTransformed, wrapVisualFloat } from "./geometry.js"
 import { decorateListContainer } from "./list.js"
 import { decorateLayoutContainer, layoutPlan, resizeLayoutFragment, type LayoutPlan } from "./layout-fragment.js"
 import type { PaginationMetrics } from "./metrics.js"
@@ -14,6 +14,7 @@ import type { ExtensionHost, FragmentContext } from "./extensions.js"
 
 import type { PageLayout, PaginationDecision } from "../../pagination-report.js"
 import type { PageRules } from "./page-rules.js"
+import { warn, type RenderUpdates } from "../render-updates.js"
 export type { PaginationDecision } from "../../pagination-report.js"
 
 type PageWriterOptions = Readonly<{
@@ -32,6 +33,7 @@ type PageWriterOptions = Readonly<{
   source: HTMLElement
   initialPageName: string
   extensions: ExtensionHost
+  events?: RenderUpdates
 }>
 
 type PathClone = { source: HTMLElement; clone: HTMLElement; parent: HTMLElement }
@@ -65,6 +67,7 @@ export class PageWriter {
   readonly pageRules: PageRules
   readonly source: HTMLElement
   readonly extensions: ExtensionHost
+  readonly events: RenderUpdates | undefined
   readonly pageLayouts: PageLayout[] = []
   pageName: string
   private readonly transformed = new Map<LayoutElement, () => void>()
@@ -86,6 +89,7 @@ export class PageWriter {
     this.pageRules = options.pageRules
     this.source = options.source
     this.extensions = options.extensions
+    this.events = options.events
     this.pageName = options.initialPageName
     this.serializedPages = []
     this.pages = []
@@ -194,7 +198,7 @@ export class PageWriter {
       }
     }
     if (continuation.stalled) {
-      this.warnings.push(`脚注 ${continuation.stalled} 无法在空脚注区内拆分，已按原尺寸保留`)
+      this.warn("FOOTNOTE_OVERFLOW", `脚注 ${continuation.stalled} 无法在空脚注区内拆分，已按原尺寸保留`)
     }
   }
 
@@ -406,7 +410,9 @@ export class PageWriter {
 
   startTrial(source: LayoutElement, clone: LayoutElement, path: ReadonlyArray<HTMLElement> = []) {
     clone.dataset.h2pSourceRef = this.refOf(source)
-    let mounted = this.styleOf(source).transform === "none"
+    let mounted = this.needsVisualScan(source) && ["left", "right"].includes(getComputedStyle(source).cssFloat)
+      ? wrapVisualFloat(source, clone, this.metrics)
+      : this.styleOf(source).transform === "none"
       ? { node: clone, finalize() {} }
       : wrapTransformed(source, clone, this.metrics)
     const targetPath = this.target(path, source)
@@ -426,7 +432,7 @@ export class PageWriter {
       if (!dirty) return
       this.syncAnnotationColumn()
       layoutCompatible = this.resizeLayoutFragment(source, clone)
-      if (source instanceof HTMLTableElement && mounted.node === clone && this.request.oversizeMode === "scale") {
+      if (source instanceof HTMLTableElement && mounted.node === clone && this.request.oversizeMode === "scale" && !skipsOversize(source)) {
         const area = this.content.getBoundingClientRect(), bounds = target.getBoundingClientRect()
         this.metrics.geometryReads += 3
         const available = Math.min(target.clientWidth, area.right - bounds.left)
@@ -469,7 +475,7 @@ export class PageWriter {
         this.commitPath(path)
         this.commitFootnotes(footnoteStage!, source)
         if (widthScale < 1) {
-          this.warnings.push(`table 超出正文宽度，已缩放至 ${(widthScale * 100).toFixed(1)}%`)
+          this.warn("TABLE_WIDTH_SCALED", `table 超出正文宽度，已缩放至 ${(widthScale * 100).toFixed(1)}%`, source)
           this.recordDecision({ code: "OVERSIZE_SCALED", sourceRef: this.refOf(source),
             page: Number(this.page.dataset.pageNumber), decision: "scale", scale: Number(widthScale.toFixed(4)) })
         }
@@ -507,7 +513,7 @@ export class PageWriter {
       this.extensions.prepareFragment(context)
       context.measure()
     }
-    if (this.request.oversizeMode === "scale") {
+    if (this.request.oversizeMode === "scale" && !skipsOversize(source)) {
       const ratio = scaleInto(clone, target, this.content, this.metrics)
       if (ratio < (this.request.minScale ?? 0)) {
         throw new PageweftError("CONTENT_OVERSIZE", "layout", `${label} (${this.refOf(source)}) 需要缩放至 ${(ratio * 100).toFixed(1)}%，低于 minScale ${this.request.minScale}`)
@@ -522,7 +528,7 @@ export class PageWriter {
       this.metrics.materializedFragments += 1
       this.commitPath(path)
       this.commitFootnotes(footnoteStage, source)
-      this.warnings.push(`${label} 超出单页，已缩放至 ${(ratio * 100).toFixed(1)}%`)
+      this.warn("OVERSIZE_SCALED", `${label} 超出单页，已缩放至 ${(ratio * 100).toFixed(1)}%`, source)
       this.recordDecision({
         code: "OVERSIZE_SCALED",
         sourceRef: this.refOf(source),
@@ -542,7 +548,7 @@ export class PageWriter {
     this.metrics.materializedFragments += 1
     this.commitPath(path)
     this.commitFootnotes(footnoteStage, source)
-    this.warnings.push(`${label} 超出单页，按原尺寸保留，页面可能溢出`)
+    this.warn("OVERSIZE_OVERFLOW", `${label} 超出单页，按原尺寸保留，页面可能溢出`, source)
     this.recordDecision({
       code: "OVERSIZE_OVERFLOW",
       sourceRef: this.refOf(source),
@@ -553,6 +559,11 @@ export class PageWriter {
 
   recordDecision(decision: PaginationDecision) {
     this.decisions.push(Object.freeze(decision))
+  }
+
+  warn(code: string, message: string, source?: LayoutElement) {
+    warn(this.warnings, this.events, code, message, { page: Number(this.page.dataset.pageNumber),
+      ...(source ? { sourceRef: this.refOf(source) } : {}) })
   }
 
   private requireAnnotationsFit() {
@@ -609,7 +620,7 @@ export class PageWriter {
       .filter((page): page is HTMLElement => page instanceof HTMLElement)
     this.pageLayouts.length = this.pages.length
     for (const id of this.annotations.records.keys()) {
-      if (!this.annotations.placed.has(id)) this.warnings.push(`批注 ${id} 没有可见正文锚点，未显示在右栏`)
+      if (!this.annotations.placed.has(id)) this.warn("ANNOTATION_NOT_PLACED", `批注 ${id} 没有可见正文锚点，未显示在右栏`)
     }
     const sheetStyle = document.createElement("style")
     sheetStyle.dataset.pageweftSheets = ""

@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { after, before, describe, it } from 'node:test'
 import puppeteer, { type Browser, type Page } from 'puppeteer-core'
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from 'pdf-lib'
-import type { PaginatedView, PrintDocument, PaginationReport } from '../src/index.js'
+import type { PaginatedView, PrintDocument, PaginationReport, RenderEvent } from '../src/index.js'
 import { chromiumExecutable } from './support/chromium.js'
 import { nodeLibrary } from './support/library.js'
 import { usageScenarios } from './scenarios/documents.js'
@@ -114,7 +114,15 @@ describe('real usage scenarios', () => {
       await print.setContent(snapshot.html)
       await print.evaluate(async () => { await document.fonts.ready; await Promise.all([...document.images].map(image => image.decode())) })
       const { completePdf } = await nodeLibrary()
-      await inspectPdf(id, await completePdf(await print.pdf({ preferCSSPageSize: true, printBackground: true }), snapshot), result.report, snapshot)
+      const events: RenderEvent[] = []
+      const bytes = await completePdf(await print.pdf({ preferCSSPageSize: true, printBackground: true }), snapshot, undefined, {
+        onEvent(event) { events.push(event) }
+      })
+      await writeFile(path.join(directory, `${id}-events.json`), JSON.stringify(events, null, 2))
+      assert.equal(events.length, 2)
+      assert.deepEqual(events[0], { type: 'stage', stage: 'export' })
+      assert.deepEqual(events[1], { type: 'completed', result: 'pdf', pageCount: result.report.pageCount, warnings: [], warningCount: 0 })
+      await inspectPdf(id, bytes, result.report, snapshot)
     } finally { await print.close() }
   }
   for (const scenario of usageScenarios) it(`${scenario.id}: browser preview, disposed snapshot and Node export`, async () => {

@@ -34,11 +34,16 @@ await writeFile("report.json", JSON.stringify(report, null, 2))
 | `baseUrl` | 绝对资源基址；不可与 baseDirectory 同时指定，不改变远程资源禁用策略 |
 | `allowRemoteResources` | 默认 `false`；设为 `true` 才放行远程 HTTP(S) 资源 |
 | `signal`、`timeoutMs` | 取消与整个任务时限，包含浏览器启动和 PDF 导出 |
+| `onEvent` | 与浏览器共用阶段、分页进度、问题和结束事件；内部负责从 Chromium 转发 |
 | `scripts`、`failurePolicy`、`failurePolicyTimeoutMs` | 与浏览器使用相同的准备和策略语义 |
 
 ## 图片、字体与相对路径
 
 Electron 等宿主已有 `PaginatedView` 结果时，直接打印 `result.printDocument.html`，然后调用 `completePdf(bytes, result.printDocument)` 校验页数、尺寸并写入独立书签。该函数不启动浏览器，也不重新分页。见 [Desktop 接入](#/desktop)。
+
+`renderPdf(input, { onEvent })` 的 `completed.result` 为 `"pdf"`，在 PDF 生成和后处理完成后发出。完成事件不含 PDF 字节，继续从 Promise 返回值取 `bytes`；保存文件成功后再向用户显示“导出完成”。具体事件字段见 [浏览器进度通知](#/browser)。
+
+独立后处理可以使用 `completePdf(bytes, printDocument, metadata, { onEvent })`，没有 metadata 时传 `undefined`。该调用只报告自己的 `export` 阶段及结束结果，不重复报告之前的分页或宿主打印进度，也不知道之前的预览警告。宿主需要保留预览报告，并自行衔接打印、保存阶段。
 
 ```text
 document/

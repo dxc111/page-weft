@@ -8,6 +8,7 @@ export {
 } from "./contract.js"
 export type { RenderRequest, RenderInput } from "./contract.js"
 export type { RenderOptions } from "./render-options.js"
+export type { RenderEvent, RenderEventHandler, RenderEventOptions, RenderIssue, RenderStage, RenderErrorInfo } from "./render-events.js"
 export type { PrintDocument, PrintTarget } from "./print-document.js"
 export type { PageNumbering, PageSection, PageLabel } from "./page-numbering.js"
 export type { InputIssue } from "./contract.js"

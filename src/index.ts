@@ -2,6 +2,7 @@ export { PaginatedView, PaginatedViewSupersededError } from "./browser/paginated
 export { InputError } from "./contract.js"
 export type { InputIssue, RenderInput } from "./contract.js"
 export type { RenderOptions } from "./render-options.js"
+export type { RenderEvent, RenderEventHandler, RenderEventOptions, RenderIssue, RenderStage, RenderErrorInfo } from "./render-events.js"
 export type { PaginationExtension, FragmentContext, ContentFlow, ContentFlowContext } from "./browser/pagination/extensions.js"
 export { createTableContentFlow } from "./browser/pagination/table-content.js"
 export type { PrintDocument, PrintTarget } from "./print-document.js"

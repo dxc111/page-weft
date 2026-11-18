@@ -22,8 +22,9 @@ import {
   type LayoutScheduler
 } from "./layout-run.js"
 import { createMetrics, measure } from "./metrics.js"
-import { collectPaginationReport } from "./report.js"
+import { collectPaginationReport, warningSummary } from "./report.js"
 import { prepareLayoutSource, hasBlockChildren, forcedBreak, type Snapshot } from "./source.js"
+import { warn, type RenderUpdates } from "../render-updates.js"
 
 type LayoutIterator = Generator<void, boolean, void>
 type PaginationTask = Readonly<{
@@ -39,6 +40,7 @@ export type PaginationDependencies = Readonly<{
   limits?: Partial<PaginationLimits>
   extensions?: ReadonlyArray<PaginationExtension>
   prepareSource?: (source: HTMLElement, css: string) => void
+  events?: RenderUpdates
 }>
 
 const avoidBreak = (value: string) => ["avoid", "avoid-page"].includes(value)
@@ -187,13 +189,15 @@ export const paginate = async (
   document.head.replaceChildren(...metadata)
   document.body.replaceChildren()
   const warnings: string[] = []
+  const events = dependencies.events
+  events?.progress(0, true)
   const decisions: PaginationDecision[] = []
   const extensionHost = createExtensionHost(dependencies.extensions, (extension, error) => {
-    warnings.push(`扩展 ${extension.id} 的观察钩子失败：${error instanceof Error ? error.message : String(error)}`)
+    warn(warnings, events, "EXTENSION_OBSERVER_FAILED", `扩展 ${extension.id} 的观察钩子失败：${error instanceof Error ? error.message : String(error)}`)
   })
   const preparedState = await measure(metrics, "prepareMs", async () => {
     const input = await extensionHost.transformInput({ html: request.html, css: request.css })
-    return prepareLayoutSource(request, input, metrics, warnings, decisions, dependencies.prepareSource)
+    return prepareLayoutSource(request, input, metrics, warnings, decisions, dependencies.prepareSource, events)
   })
   const { source, output, snapshot, pageGeometry, pageRules, footnotes, annotations, sourceHeight } = preparedState
   await extensionHost.observe({ type: "prepared", sourceHeight, pageGeometry })
@@ -212,6 +216,7 @@ export const paginate = async (
     pageRules,
     source,
     extensions: extensionHost,
+    ...(events ? { events } : {}),
     initialPageName: snapshot.styleOf(source).pageStart,
     limits
   })
@@ -238,17 +243,19 @@ export const paginate = async (
       metrics,
       limits
     )
-    await completeLayout(run, scheduler, metrics)
+    await completeLayout(run, scheduler, metrics, events ? () => events.progress(Number(writer.page.dataset.pageNumber)) : undefined)
   })
   source.remove()
   await writer.finalize()
   const pageLabels = resolvePageLabels(request)
   const report = { ...collectPaginationReport(writer, pageGeometry, sourceHeight), ...(pageLabels ? { pageLabels } : {}) }
+  events?.progress(report.pageCount, true)
   await extensionHost.observe({
     type: "completed",
     pageCount: report.pageCount,
     warnings: [...report.warnings],
     diagnostics: report.diagnostics
   })
-  return report
+  // A completed observer can itself add a warning; include it in the public result.
+  return { ...report, warnings: warningSummary(warnings), diagnostics: { ...report.diagnostics, warningCount: warnings.length } }
 }

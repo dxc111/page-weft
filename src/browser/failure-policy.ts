@@ -6,6 +6,7 @@ import {
 import { sealSnapshot } from "./snapshot.js"
 import { PageweftError } from "../errors.js"
 import { abortable } from "../render-task.js"
+import type { RenderUpdateSink } from "./render-updates.js"
 
 export type FallbackFragment = Readonly<{ html: string; css?: string }>
 export type FailureDecision =
@@ -67,17 +68,25 @@ export const decideFailures = async (
   failures: ReadonlyArray<PreparationFailure>,
   policy: FailurePolicy | undefined,
   timeoutMs = 1_000,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onUpdate?: RenderUpdateSink
 ): Promise<ReadonlyArray<ResolvedFailure>> => {
   if (failures.length === 0) return []
-  if (!policy) throw new SourcePreparationError(failures)
+  const notify = (failure: PreparationFailure, index: number, action: FailureDecision["action"]) => onUpdate?.({ type: "issue",
+    issue: { id: `preparation-${index}`, code: failure.code, phase: "prepare", message: failure.message, action,
+      ...(failure.sourceRef ? { sourceRef: failure.sourceRef } : {}) } })
+  if (!policy) {
+    for (const [index, failure] of failures.entries()) await notify(failure, index, "abort")
+    throw new SourcePreparationError(failures)
+  }
   const resolved: ResolvedFailure[] = []
-  for (const failure of failures) {
+  for (const [index, failure] of failures.entries()) {
     const decision = checkedDecision(await decisionWithTimeout(policy, failure, timeoutMs, signal))
-    if (decision.action === "abort") throw new SourcePreparationError([failure])
-    if (!failure.sourceRef && decision.action !== "continue") {
+    if (!failure.sourceRef && decision.action !== "continue" && decision.action !== "abort") {
       throw new FailurePolicyError(`${decision.action} 不能用于 Document Failure`)
     }
+    await notify(failure, index, decision.action)
+    if (decision.action === "abort") throw new SourcePreparationError([failure])
     resolved.push({ failure, decision })
   }
   return Object.freeze(resolved)
@@ -87,9 +96,10 @@ export const handlePreparationFailures = async (
   snapshot: StableSnapshot,
   policy: FailurePolicy | undefined,
   timeoutMs = 1_000,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onUpdate?: RenderUpdateSink
 ): Promise<HandledSnapshot> => {
-  const resolved = await decideFailures(snapshot.failures, policy, timeoutMs, signal)
+  const resolved = await decideFailures(snapshot.failures, policy, timeoutMs, signal, onUpdate)
   try {
     return {
       html: sealSnapshot(snapshot.html, resolved),

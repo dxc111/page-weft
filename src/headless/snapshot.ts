@@ -6,4 +6,4 @@ export const snapshotExpression = (html: string, resolutions: ReadonlyArray<Reso
   `(() => { ${preparationRuntimeSource};return PageweftPreparation.sealSnapshot(${JSON.stringify(html)},${JSON.stringify(resolutions)}) })()`
 
 export const preparationStyleExpression = (html: string) =>
-  `(() => { ${preparationRuntimeSource};return PageweftPreparation.prepareStyleDocument(${JSON.stringify(html)}) })()`
+  `(() => { ${preparationRuntimeSource};return PageweftPreparation.prepareStyleDocument(PageweftPreparation.sanitizeMediaHtml(${JSON.stringify(html)})) })()`

@@ -6,9 +6,12 @@ import { installStyles } from "./styles.js"
 import { prepareFootnotes, translateFootnoteCss } from "./footnotes.js"
 import { Annotations } from "./annotations.js"
 import type { PaginationMetrics } from "./metrics.js"
+import { warn, type RenderUpdates } from "../render-updates.js"
 import type { PaginationDecision } from "../../pagination-report.js"
 import { PageweftError } from "../../errors.js"
 import { pageName } from "./page-selectors.js"
+import { recordSourceBackgroundFailure, resetBackgroundResources, waitForBackgroundImages } from "../css-resources.js"
+import { collectRemovedMedia } from "../media-diagnostics.js"
 
 type ElementStyle = Readonly<{
   display: string
@@ -115,12 +118,12 @@ const indexSnapshot = (source: HTMLElement): Snapshot => {
   }
 }
 
-const sourceFrom = (html: string, request: RenderRequest, warnings: string[]) => {
+const sourceFrom = (html: string, request: RenderRequest, warnings: string[], events?: RenderUpdates) => {
   const parsed = new DOMParser().parseFromString(html, "text/html")
   if (parsed.querySelector("[data-h2p-unresolved-import]")) {
     const message = "@import 样式表未包含在输入快照中；请先内联导入的样式"
     if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
-    warnings.push(message)
+    warn(warnings, events, "RESOURCE_STYLESHEET_FAILED", message)
   }
   const embeddedCss = [...parsed.querySelectorAll("style")].map((style) => {
     const css = style.textContent ?? ""
@@ -130,7 +133,7 @@ const sourceFrom = (html: string, request: RenderRequest, warnings: string[]) =>
   if (parsed.querySelector('link[rel~="stylesheet"]')) {
     const message = "外部样式表未包含在输入快照中；请将样式表内容传入 css，并使用 baseUrl 解析资源"
     if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
-    warnings.push(message)
+    warn(warnings, events, "RESOURCE_STYLESHEET_FAILED", message)
   }
   const sourceBase = parsed.querySelector("base[href]")?.getAttribute("href")
   if (sourceBase) {
@@ -183,9 +186,12 @@ export const prepareLayoutSource = async (
   metrics: PaginationMetrics,
   warnings: string[],
   decisions: PaginationDecision[],
-  customize?: (source: HTMLElement, css: string) => void
+  customize?: (source: HTMLElement, css: string) => void,
+  events?: RenderUpdates
 ) => {
-  const prepared = sourceFrom(input.html, request, warnings)
+  resetBackgroundResources()
+  const prepared = sourceFrom(input.html, request, warnings, events)
+  collectRemovedMedia(prepared.source, request, warnings, decisions, events)
   const sourceCss = `${prepared.embeddedCss}\n${input.css}`
   const translatedCss = translateFootnoteCss(sourceCss)
   const source = prepared.source
@@ -194,7 +200,7 @@ export const prepareLayoutSource = async (
   if ([...document.styleSheets].some((sheet) => [...sheet.cssRules].some((rule) => rule.type === CSSRule.IMPORT_RULE))) {
     const message = "@import 样式表未包含在输入快照中；请先内联导入的样式"
     if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
-    warnings.push(message)
+    warn(warnings, events, "RESOURCE_STYLESHEET_FAILED", message)
   }
   const output = document.createElement("div")
   output.className = "h2p-output"
@@ -205,6 +211,7 @@ export const prepareLayoutSource = async (
     .filter((image) => image.getClientRects().length > 0)
   for (const image of images) image.loading = "eager"
   const imageResults = await Promise.allSettled(images.map((image) => image.decode()))
+  const backgroundFailures = await waitForBackgroundImages([source])
   // Clones and serialized pages can reload images; reserve their size before measuring.
   for (const image of images) {
     if (!image.naturalWidth || !image.naturalHeight) continue
@@ -226,9 +233,19 @@ export const prepareLayoutSource = async (
   }
   customize?.(source, sourceCss)
   prepareSections(source, request)
-  const annotations = new Annotations(source, request, warnings)
-  const footnotes = prepareFootnotes(source, warnings, translatedCss.found)
+  const annotations = new Annotations(source, request, warnings, events)
+  const footnotes = prepareFootnotes(source, warnings, translatedCss.found, events)
   const snapshot = indexSnapshot(source)
+  for (const failure of backgroundFailures) {
+    const { element, url, pseudo } = failure
+    const sourceRef = isLayoutElement(element) ? snapshot.refOf(element) : "source-unknown"
+    const message = `CSS 背景资源加载失败：${url} (${sourceRef}${pseudo ?? ""})`
+    if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
+    recordSourceBackgroundFailure(failure, sourceRef)
+    warn(warnings, events, "RESOURCE_BACKGROUND_FAILED", message, { sourceRef })
+    decisions.push(Object.freeze({ code: "RESOURCE_BACKGROUND_FAILED", sourceRef, page: null,
+      decision: "continue-without-background", url, ...(pseudo ? { pseudo } : {}) }))
+  }
   if (annotations.enabled) {
     const first = pageRules.forPage(snapshot.styleOf(source).pageStart, 1)
     source.style.setProperty("width", `${annotations.bodyWidth(first.width - first.margins.left - first.margins.right)}mm`, "important")
@@ -237,7 +254,8 @@ export const prepareLayoutSource = async (
     const image = images[index]!
     if (result.status === "fulfilled" && image.naturalWidth > 0) return
     if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", `图片资源加载失败：${image.getAttribute("src") || "未提供 src"}`)
-    warnings.push(`图片资源加载失败：${image.getAttribute("src") || "未提供 src"}`)
+    warn(warnings, events, "RESOURCE_IMAGE_FAILED", `图片资源加载失败：${image.getAttribute("src") || "未提供 src"}`,
+      { sourceRef: snapshot.refOf(image) })
     decisions.push(Object.freeze({
       code: "RESOURCE_IMAGE_FAILED",
       sourceRef: snapshot.refOf(image),
@@ -249,7 +267,7 @@ export const prepareLayoutSource = async (
     if (font.status !== "error") continue
     const message = `字体资源加载失败：${font.family}`
     if (request.resourceMode === "error") throw new PageweftError("RESOURCE_FAILED", "layout", message)
-    warnings.push(message)
+    warn(warnings, events, "RESOURCE_FONT_FAILED", message)
   }
   metrics.geometryReads += 1
   const sourceHeight = source.getBoundingClientRect().height

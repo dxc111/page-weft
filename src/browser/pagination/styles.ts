@@ -81,6 +81,7 @@ ${request.annotations?.layout === "padding" ? `
 .h2p-footnote-body[data-h2p-footnote-continuation]::before { content: var(--pageweft-footnote-continuation, "(续) "); font-style: italic; }
 [data-h2p-footnote-ref] { font-size: .75em; line-height: 0; vertical-align: super; }
 .h2p-transform-slot, .h2p-scale-slot { width: 100% !important; position: relative !important; }
+.h2p-float-slot::before, .h2p-float-slot::after, .h2p-float-content::before, .h2p-float-content::after { content: none !important; }
 .h2p-transform-slot > *, .h2p-scaler { transform-origin: top left !important; }
 .h2p-scaler { position: absolute !important; inset: 0 auto auto 0 !important; width: 100% !important; }
 /* Chromium otherwise fragments transformed tables again at their unscaled height. */

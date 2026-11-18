@@ -113,7 +113,7 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
   const updateReport = (report: PaginationReport, elapsed: number) => {
     find("[data-pages]").textContent = String(report.pageCount)
     find("[data-duration]").textContent = `${(elapsed / 1000).toFixed(2)} s`
-    find("[data-warnings]").textContent = String(report.warnings.length)
+    find("[data-warnings]").textContent = String(report.diagnostics.warningCount)
     find("[data-overflow]").textContent = String(report.diagnostics.pageOverflow.count)
     find("[data-report]").textContent = JSON.stringify(report, null, 2)
   }
@@ -132,11 +132,26 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
     find("[data-run-label]").textContent = "排版中…"
     find("[data-load-url]").textContent = "排版中…"
     cancel.disabled = false
+    const issues = new Map<string, string>()
+    status.title = ""
     updateCode()
     try {
       view ??= new PaginatedView(find("[data-preview]"))
       const nonce = document.querySelector<HTMLScriptElement>('script[nonce]')?.nonce
-      const result = await renderScenario(view, { ...scenario, request: input }, controller.signal, nonce)
+      const result = await renderScenario(view, { ...scenario, request: input }, controller.signal, nonce, event => {
+        if (disposed || current !== revision) return
+        if (event.type === "stage") status.textContent = event.stage === "prepare" ? "正在准备内容…" : "正在排版…"
+        if (event.type === "progress") status.textContent = event.currentPage === 0
+          ? `正在排版 · 第 ${event.pass} 轮…` : `正在排版 · 第 ${event.pass} 轮 · 第 ${event.currentPage} 页`
+        if (event.type === "issue") {
+          const issue = event.issue
+          const action = { pending: "等待处理", continue: "继续处理", keep: "保留内容", skip: "跳过内容", replace: "替换内容", abort: "停止处理" }[issue.action]
+          issues.set(issue.id ?? `${issue.code}:${issue.sourceRef ?? issue.message}`, `${issue.message}（${action}）`)
+          find("[data-warnings]").textContent = String(issues.size)
+          status.title = [...issues.values()].join("；")
+          status.textContent = `${issue.message} · ${action}`
+        }
+      })
       if (disposed || current !== revision) return
       completed = true
       renderedInput = JSON.stringify(input)
@@ -157,13 +172,15 @@ export const createPlayground = (draft?: PlaygroundDraft) => {
       fitPreview()
       scroll.scrollTo({ top: 0, left: 0 })
       updateReport(result.report, performance.now() - started)
-      status.textContent = element.dataset.inputMode === "url" && !importedUrl ? "等待加载网址" : `已完成 · ${result.pageCount} 页`
+      status.textContent = element.dataset.inputMode === "url" && !importedUrl ? "等待加载网址"
+        : `已完成 · ${result.pageCount} 页${result.report.diagnostics.warningCount ? " · 有提示，请检查内容" : ""}`
       status.dataset.state = "complete"
     } catch (error) {
       if (disposed || current !== revision) return
-      const message = error instanceof PageweftError ? `${error.code} · ${error.message}` : String(error)
+      const cancelled = error instanceof PageweftError && ["RENDER_ABORTED", "RENDER_SUPERSEDED"].includes(error.code)
+      const message = cancelled ? "已取消" : error instanceof PageweftError ? `${error.code} · ${error.message}` : String(error)
       status.textContent = `${message}${completed ? "；上次成功预览仍保留。" : ""}`
-      status.dataset.state = "error"
+      status.dataset.state = cancelled ? "cancelled" : "error"
     } finally {
       if (current === revision) {
         active = undefined

@@ -1,6 +1,10 @@
 import type { PageGeometry, PaginationReport } from "../../pagination-report.js"
 import type { PageWriter } from "./page-writer.js"
 import { finishMetrics } from "./metrics.js"
+import { collectVisualOverflow } from "./visual-overflow.js"
+
+export const warningSummary = (warnings: ReadonlyArray<string>): string[] => warnings.length > 100
+  ? [...warnings.slice(0, 99), `另有 ${warnings.length - 99} 条警告未展开`] : [...warnings]
 
 export const collectPaginationReport = (writer: PageWriter, pageGeometry: PageGeometry, sourceHeight: number): PaginationReport => {
   const { warnings, decisions, metrics } = writer
@@ -54,9 +58,7 @@ export const collectPaginationReport = (writer: PageWriter, pageGeometry: PageGe
   const decisionCount = decisions.length
   const report: PaginationReport = {
     pageCount: writer.pages.length,
-    warnings: warningCount > 100
-      ? [...warnings.slice(0, 99), `另有 ${warningCount - 99} 条警告未展开`]
-      : warnings,
+    warnings: warningSummary(warnings),
     diagnostics: {
       sourceHeight,
       pageGeometry: { ...pageGeometry, pages: writer.pageLayouts },
@@ -69,6 +71,7 @@ export const collectPaginationReport = (writer: PageWriter, pageGeometry: PageGe
         maxPixels: Math.max(0, ...pageOverflows.map(({ pixels }) => pixels)),
         pages: pageOverflows.slice(0, 100)
       },
+      visualOverflow: collectVisualOverflow(writer.pages),
       lists: {
         continuationCount: listContinuations.length,
         continuations: listContinuations.slice(0, 100),

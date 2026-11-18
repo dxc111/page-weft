@@ -144,7 +144,19 @@ const render = async (options: Extract<CliOptions, { mode: "render" }>) => {
     throw new CliUsageError(`资源根目录不可用：${baseDirectory}（${error instanceof Error ? error.message : String(error)}）`)
   }
   const failurePolicy = await loadFailurePolicy(options)
+  let lastProgressAt = -Infinity
   const output = await renderPdf(request, {
+    onEvent(event) {
+      if (event.type === "stage") {
+        process.stderr.write(`${{ prepare: "正在准备内容…", layout: "正在排版…", export: "正在生成 PDF…" }[event.stage]}\n`)
+      } else if (event.type === "progress" && event.currentPage > 0 && performance.now() - lastProgressAt >= 1000) {
+        lastProgressAt = performance.now()
+        process.stderr.write(`正在排版 · 第 ${event.pass} 轮 · 第 ${event.currentPage} 页\n`)
+      } else if (event.type === "issue") {
+        const action = { pending: "等待处理", continue: "继续处理", keep: "保留内容", skip: "跳过内容", replace: "替换内容", abort: "停止处理" }[event.issue.action]
+        process.stderr.write(`提示 · ${event.issue.message} · ${action}\n`)
+      }
+    },
     allowRemoteResources: options.allowRemoteResources,
     baseDirectory,
     ...(options.scripts ? {
@@ -157,11 +169,13 @@ const render = async (options: Extract<CliOptions, { mode: "render" }>) => {
     ...(failurePolicy ? { failurePolicy } : {}),
     ...(options.executablePath ? { executablePath: options.executablePath } : {})
   })
+  process.stderr.write(outputPath === "-" ? "正在输出 PDF…\n" : "正在保存 PDF…\n")
   await writeOutput(outputPath, output.bytes, options.force)
   if (options.reportPath) {
     await writeFile(options.reportPath, `${JSON.stringify(output.report, null, 2)}\n`, { flag: options.force ? "w" : "wx" })
   }
-  process.stderr.write(`完成 · ${output.report.pageCount} 页 · ${output.bytes.byteLength} bytes\n`)
+  const warnings = output.report.diagnostics.warningCount
+  process.stderr.write(`完成 · ${output.report.pageCount} 页 · ${output.bytes.byteLength} bytes${warnings ? ` · ${warnings} 条提示，请检查内容` : ""}\n`)
 }
 
 const main = async () => {

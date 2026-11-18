@@ -1,3 +1,4 @@
+import { warn, type RenderUpdates } from "../render-updates.js"
 // TypeScript source; bundled for the browser runtime.
 import type { LayoutElement } from "./layout-element.js"
 import {
@@ -150,7 +151,7 @@ export class FootnoteRegistry {
   }
 }
 
-export const prepareFootnotes = (source: HTMLElement, warnings: string[], scanFloated = false) => {
+export const prepareFootnotes = (source: HTMLElement, warnings: string[], scanFloated = false, events?: RenderUpdates) => {
   const bodies = new Map([...source.querySelectorAll<HTMLElement>(bodySelector)].map((body) => [body.id, body]))
   const options = new Map([...bodies].map(([id, body]) => [id, bodyOptions(body)]))
   const referenced = new Set([...source.querySelectorAll<HTMLElement>(callSelector)]
@@ -176,7 +177,7 @@ export const prepareFootnotes = (source: HTMLElement, warnings: string[], scanFl
     const id = targetId(call)
     const body = id ? bodies.get(id) : undefined
     if (!id || !body) {
-      warnings.push(`脚注引用缺少对应正文：${id || "空目标"}`)
+      warn(warnings, events, "FOOTNOTE_BODY_MISSING", `脚注引用缺少对应正文：${id || "空目标"}`)
       continue
     }
     if (!records.has(id)) {
@@ -200,7 +201,7 @@ export const prepareFootnotes = (source: HTMLElement, warnings: string[], scanFl
 
   for (const [id, body] of bodies) {
     if (records.has(id)) body.remove()
-    else warnings.push(`脚注正文没有引用，保留在普通文档流：${id}`)
+    else warn(warnings, events, "FOOTNOTE_REFERENCE_MISSING", `脚注正文没有引用，保留在普通文档流：${id}`)
   }
   return new FootnoteRegistry(records)
 }

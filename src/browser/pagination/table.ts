@@ -24,7 +24,7 @@ export function* tablePaginationSteps(
     }
     body.append(...header.rows)
     header.replaceWith(body)
-    writer.warnings.push("表头超过单页可用高度，已按正文行分页且不重复表头")
+    writer.warn("TABLE_HEADER_NOT_REPEATED", "表头超过单页可用高度，已按正文行分页且不重复表头", table)
   }
   const grid = buildTableGrid(table)
   if (grid.rows.length === 0) return false

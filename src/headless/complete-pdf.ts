@@ -6,6 +6,7 @@ import type { PrintDocument } from "../print-document.js"
 import { tocEntrySchema } from "../pagination-report.js"
 import { flattenToc, type TocEntry } from "../toc.js"
 import { PageLabelSchema } from "../page-numbering.js"
+import { RenderEvents, eventHandler, type RenderEventHandler, type RenderEventOptions } from "../render-events.js"
 
 const positive = Schema.Number.pipe(Schema.finite(), Schema.positive())
 const pageNumber = positive.pipe(Schema.int())
@@ -21,6 +22,8 @@ const information = Schema.Struct({
   creator: Schema.optional(Schema.String), producer: Schema.optional(Schema.String)
 })
 export type PdfMetadata = typeof information.Type
+const eventOptions = Schema.Struct({ onEvent: Schema.optional(Schema.declare<RenderEventHandler>(
+  (value): value is RenderEventHandler => typeof value === "function")) })
 
 // CoreGraphics misplaces tiling patterns painted directly in transparency groups.
 // Keep group compositing intact, but give its content a normal Form coordinate space.
@@ -58,7 +61,20 @@ const normalizePatternGroups = (pdf: PDFDocument): boolean => {
 }
 
 /** Validate a host-printed PDF and attach bookmarks, without launching or rerendering Chromium. */
-export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocument, "html">, info?: PdfMetadata): Promise<Uint8Array> => {
+export const completePdf = async (bytes: Uint8Array, document: Omit<PrintDocument, "html">, info?: PdfMetadata,
+  options: RenderEventOptions = {}): Promise<Uint8Array> => {
+  const events = new RenderEvents(eventHandler(options))
+  try {
+    const validated = Schema.decodeUnknownEither(eventOptions, { onExcessProperty: "error" })(options)
+    if (Either.isLeft(validated)) throw inputErrorFromParse(validated.left)
+    events.update({ type: "stage", stage: "export" })
+    const result = await finishPdf(bytes, document, info)
+    events.complete("pdf", document.pageCount)
+    return result
+  } catch (error) { throw events.fail(error, "export") }
+}
+
+const finishPdf = async (bytes: Uint8Array, document: Omit<PrintDocument, "html">, info?: PdfMetadata): Promise<Uint8Array> => {
   try {
     const decoded = Schema.decodeUnknownEither(metadata)(document)
     if (Either.isLeft(decoded)) throw inputErrorFromParse(decoded.left)

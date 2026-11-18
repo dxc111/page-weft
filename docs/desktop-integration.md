@@ -107,6 +107,8 @@ async function printPreview(snapshot: PrintDocument): Promise<Uint8Array> {
 
 `completePdf()` 不启动浏览器，验证实际 PDF 页数和纸张尺寸，再写入精确位置的书签与可选的 `pageLabels`。没有书签时也写入页标签。它不能通过页数判断所有像素是否一致；模板、字体与真实应用版本仍需集成验收。输入错误为 `INPUT_INVALID`，打印尺寸/页数不一致为 `RENDER_FAILED`，`phase` 为 `export`。
 
+任务通知通过 `view.render(input, { onEvent })` 和 `completePdf(bytes, snapshot, metadata, { onEvent })` 接收。事件是可序列化只读数据，宿主可附上自己的任务 ID 后通过 IPC 转发。`progress` 包含当前排版轮次和页码，`issue` 包含问题及处理决定，`completed` / `failed` / `cancelled` 表示该次调用结束。预览完成、宿主打印、后处理和文件保存应依次衔接；只有保存成功才向用户显示导出完成。保存失败时可保留已经生成的 bytes 供再次保存。不要把内核的分页完成或 `completePdf()` 的结束当作文件保存成功。
+
 第三个可选参数接受通用 PDF 元数据 `PdfMetadata`，含 `title`、`author`、`creator`、`producer`。例如 `completePdf(bytes, snapshot, { title: "Research", author: "Author" })` 在同一次解析和保存中写入元数据与书签，宿主无需再次加载 PDF。省略字段保留原值，空字符串清空对应字段。
 
 命名页可在同一文档混排纵向正文与横向附表。IPC 应原样保留 `printDocument.pageSizes`：数组按物理页排序，含每页 `widthMm/heightMm`。`completePdf()` 逐页校验 MediaBox，并按书签目标页的高度转换坐标。旧快照没有该数组时，继续使用顶层 `widthMm/heightMm` 作为统一尺寸。宿主不要另行设置统一 `pageSize` 覆盖 `preferCSSPageSize`。
