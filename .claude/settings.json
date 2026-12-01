@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm run typecheck)",
+      "Bash(pnpm test)",
+      "Bash(pnpm run build)",
+      "Bash(pnpm run build:docs)",
+      "Bash(pnpm run test:node)",
+      "Bash(pnpm run test:browser)",
+      "Bash(pnpm run test:package)",
+      "Bash(pnpm run test:docs)"
+    ],
+    "deny": [
+      "Read(.env*)"
+    ]
+  }
+}
