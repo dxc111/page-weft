@@ -10,3 +10,5 @@ tmp/
 .vercel/
 .env*
 .tmp/
+.idea/
+docs/dist/

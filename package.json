@@ -3,6 +3,19 @@
   "version": "0.1.0",
   "private": false,
   "description": "Local-first HTML document typesetting, browser preview, and PDF export",
+  "homepage": "https://github.com/dxc111/page-weft",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dxc111/page-weft.git"
+  },
+  "keywords": [
+    "pagination",
+    "html-to-pdf",
+    "paged-media",
+    "typesetting",
+    "pdf",
+    "typescript"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
